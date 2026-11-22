@@ -172,3 +172,21 @@ test('generated IDs are treated as keys even when they match object prototype pr
   assert.equal(state.phase, 'results');
   assert.equal(attemptResults(quiz, state.answers, state.checked).correct, 1);
 });
+
+test('backtracking across scenario groups preserves checked answers, drafts and the clock', () => {
+  const quiz = fixture();
+  let state = event(quiz, createAttempt(quiz, 0), 'close-scenario', 0);
+  state = event(quiz, answered(quiz, state, 100), 'next', 200);
+  state = event(quiz, answered(quiz, state, 300), 'next', 400);
+  state = event(quiz, state, 'close-scenario', 5000);
+  state = event(quiz, state, 'answer', 5100, { answers: ['b'] });
+  state = event(quiz, state, 'previous', 5200);
+  assert.equal(state.index, 1);
+  assert.equal(state.overlay.scenarioId, 's1');
+  assert.equal(state.checked.q2.status, 'correct');
+  state = event(quiz, state, 'close-scenario', 9000);
+  state = event(quiz, state, 'next', 9100);
+  assert.equal(state.overlay.scenarioId, 's2');
+  assert.equal(state.answers.q3[0], 'b');
+  assert.equal(state.elapsedMs, 700);
+});

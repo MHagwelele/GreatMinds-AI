@@ -24,3 +24,6 @@ server/provider.mts, server/quiz.test.mts and src/types/quiz.ts now reject visua
 
 ## Gate 3 — PASS
 src/types/quiz.ts, server/provider.mts and scripts/test-quiz.cjs add exact rational comparison for numeric answers, preserve notation requirements and distinguish unsupported expressions. Single-choice feedback regression verifies all three option states. Full suite passed 57/57.
+
+## Gate 4 — PASS
+src/logic/quiz-attempt.ts and scripts/test-quiz-attempt.cjs add backward navigation through the same scenario and timer transitions as Next. Tested draft and checked answer retention across two scenario groups, reading pauses and timeout. Attempt tests 12/12. Full suite 58/58.

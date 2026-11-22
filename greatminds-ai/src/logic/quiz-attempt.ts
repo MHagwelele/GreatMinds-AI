@@ -11,7 +11,7 @@ export type Attempt = {
   quit: boolean;
 };
 export type AttemptAction =
-  | { type: 'tick' | 'close-scenario' | 'open-scenario' | 'check' | 'next' | 'quit' | 'cancel-quit' | 'retry' | 'review' | 'results'; now: number }
+  | { type: 'tick' | 'close-scenario' | 'open-scenario' | 'check' | 'previous' | 'next' | 'quit' | 'cancel-quit' | 'retry' | 'review' | 'results'; now: number }
   | { type: 'answer'; answers: string[]; now: number };
 
 export function currentScenario(quiz: Quiz, state: Pick<Attempt, 'index'>) {
@@ -68,10 +68,13 @@ export function reduceAttempt(quiz: Quiz, previous: Attempt, action: AttemptActi
       }
       break;
     }
+    case 'previous':
     case 'next': {
-      if (state.overlay || state.quit || !submitted) break;
-      if (state.index + 1 === quiz.questions.length) return { ...state, phase: 'results' };
-      const index = state.index + 1;
+      if (state.overlay || state.quit) break;
+      if (action.type === 'previous' && state.index === 0) break;
+      if (action.type === 'next' && !submitted) break;
+      const index = state.index + (action.type === 'next' ? 1 : -1);
+      if (index === quiz.questions.length) return { ...state, phase: 'results' };
       const scenario = currentScenario(quiz, { index });
       state = { ...state, index, overlay: scenario && scenario.id !== question.scenarioId ? { scenarioId: scenario.id, introduction: true } : null };
       break;
