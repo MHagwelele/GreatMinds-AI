@@ -35,3 +35,9 @@ Updated onboarding, preferences, Home subject tiles, quiz creation and curriculu
 Relevant files are under src/app, src/data/learning.ts, src/state, src/components, src/services, src/types and src/logic. Test additions in scripts/test-quiz*.cjs. Full offline suite 62/62. Headless Expo Web passed the five-question lifecycle at 320×568 dark and 412×915 light with enlarged text, including a measured upper bound on the spacing below the progress bar. Physical Android rendering and IME still require inspection.
 
 Early live probes: the sandbox denied outgoing connections. With network permission the first provider run failed; a direct SDK diagnostic finished, and a subsequent validated five-question ICT quiz succeeded. A Mathematics candidate failed validation on both allowed attempts. Added a format-specific answer schema and validation feedback for the single regeneration. Final HTTP live checks follow at Gate 6.
+
+## Gate 6 — PASS for local integration; forwarded access BLOCKED
+
+Saved scripts/test-quiz-browser.cjs. Both independent viewport runs passed with fixture transport. The test performs a single generation request, checks real rendered controls, measures progress-to-question spacing and verifies 4/5 scoring, review, retry, quit and new quiz. It requires a running Expo Web app and an optional Chromium/Playwright installation.
+
+Updated server/live-check.mts passed three real HTTP POST /quiz requests to a fresh loopback server using the configured Gemini model. ICT 5 questions / 1 scenario, Mathematics 5 / 1 and English Language 5 / 2. All responses passed runtime validation. Existing localhost:3001/health returned 200, healthy and configured. The forwarded unauthenticated health URL returned 302. No forwarding permissions changed. Optional extraction endpoint is empty.
