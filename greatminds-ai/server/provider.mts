@@ -12,6 +12,8 @@ function object(properties: Record<string, unknown>) {
   return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false };
 }
 export function quizSchema(input: QuizGenerationInput) {
+  const choicesOnly = ['multiple-choice', 'multiple-select', 'true-false'].includes(input.questionType);
+  const singleAnswer = ['multiple-choice', 'true-false'].includes(input.questionType);
   return object({
     id: string, title: string, durationSeconds: { type: 'integer' },
     scenarios: { type: 'array', items: object({ id: string, title: string, description: string, imageReference: { type: ['string', 'null'] } }) },
@@ -20,8 +22,8 @@ export function quizSchema(input: QuizGenerationInput) {
       difficulty: { type: 'string', enum: [input.difficulty] }, prompt: string,
       type: { type: 'string', enum: input.questionType === 'mixed' ? questionTypes : [input.questionType] },
       choices: { type: 'array', items: object({ id: string, text: string }) },
-      correctAnswers: { type: 'array', items: string }, explanation: string,
-      answerMode: { type: ['string', 'null'], enum: ['text', 'numeric', 'polynomial', 'exact-math', null] },
+      correctAnswers: { type: 'array', minItems: 1, ...(singleAnswer ? { maxItems: 1 } : {}), items: string }, explanation: string,
+      answerMode: choicesOnly ? { type: 'null' } : { type: ['string', 'null'], enum: ['text', 'numeric', 'polynomial', 'exact-math', null] },
       scenarioId: { type: ['string', 'null'] },
     }) },
   });
@@ -50,6 +52,7 @@ Set answerMode to null for choice questions and text for ordinary words or phras
 Use numeric for numerical values accepting equivalent fractions, percentages or decimals. Include permitted approximate answers as explicit alternatives. Use exact-math for other math and questions requiring a particular form, factorization, expansion, rounding, units or notation. Include only alternatives that meet the stated requirement.
 Mixed: vary supported question types when count allows.
 Use a realistic timer of 30–14400 seconds based on difficulty and count.
+For General practice, treat the topic as learner-selected and avoid claiming official curriculum alignment.
 If scenarioBased is true, incorporate fresh real-world CBC scenarios only where they help assess the requested learning.
 Adapt each scenario to the selected subject, topic, difficulty and learner grade. Do not reuse a generic story across subjects.
 Use multiple distinct scenarios when academically appropriate, with each scenario shared by its consecutive dependent questions.
@@ -111,7 +114,11 @@ export async function generateFromAI(input: QuizGenerationInput, config: Provide
       const output = parts.filter(part => !part.thought).map(part => part.text || '').join('');
       if (output.length > 1000000) throw new ApiError(422, 'The AI response was too large. Try fewer questions.');
       try { return validateGeneratedQuiz(JSON.parse(output), input); }
-      catch { /* Retry once with a fresh candidate. */ }
+      catch (error) {
+        // Validator errors are fixed descriptions. JSON syntax errors may quote learner content.
+        const reason = error instanceof SyntaxError ? 'Invalid JSON.' : error instanceof Error ? error.message : 'Invalid quiz.';
+        request.contents = JSON.stringify({ ...input, correction: reason });
+      }
     }
     throw new ApiError(422, 'The AI returned a quiz that did not match your settings. Please try again.');
   } catch (error) {

@@ -27,3 +27,11 @@ src/types/quiz.ts, server/provider.mts and scripts/test-quiz.cjs add exact ratio
 
 ## Gate 4 — PASS
 src/logic/quiz-attempt.ts and scripts/test-quiz-attempt.cjs add backward navigation through the same scenario and timer transitions as Next. Tested draft and checked answer retention across two scenario groups, reading pauses and timeout. Attempt tests 12/12. Full suite 58/58.
+
+## Gate 5 — PASS for available interface checks
+
+Updated onboarding, preferences, Home subject tiles, quiz creation and curriculum data together. Primary learning areas and Ordinary/Advanced forms replace legacy secondary grades. Added Natural Sciences and Agricultural Science pathway subsets and fourteen source-backed practice targets. Learners can still use custom topics. Added upload file guards, a synchronous generation lock, Previous navigation, stale-action protection and a web animation correction. The existing six-point progress wrapper already addresses the vertical flex issue.
+
+Relevant files are under src/app, src/data/learning.ts, src/state, src/components, src/services, src/types and src/logic. Test additions in scripts/test-quiz*.cjs. Full offline suite 62/62. Headless Expo Web passed the five-question lifecycle at 320×568 dark and 412×915 light with enlarged text, including a measured upper bound on the spacing below the progress bar. Physical Android rendering and IME still require inspection.
+
+Early live probes: the sandbox denied outgoing connections. With network permission the first provider run failed; a direct SDK diagnostic finished, and a subsequent validated five-question ICT quiz succeeded. A Mathematics candidate failed validation on both allowed attempts. Added a format-specific answer schema and validation feedback for the single regeneration. Final HTTP live checks follow at Gate 6.

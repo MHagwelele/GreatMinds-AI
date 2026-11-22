@@ -12,14 +12,14 @@ import { useApp } from '@/state/app-state';
 import { QuizNotes } from '@/components/quiz-notes';
 import { QuizOptions } from '@/components/quiz-options';
 import { NoteAttachment } from '@/services/notes';
-import { subjects, subjectTopics } from '@/data/learning';
+import { subjectsForProfile, practiceTargets, subjectTopics } from '@/data/learning';
 
 export default function QuizScreen() {
   const { preferences, colors } = useApp();
   const params = useLocalSearchParams<{ subject?: string | string[] }>();
-  const availableSubjects = Array.from(new Set([...subjects, ...preferences.subjects]));
+  const availableSubjects = subjectsForProfile(preferences);
   const requestedSubject = Array.isArray(params.subject) ? params.subject[0] : params.subject;
-  const [subject, setSubject] = useState(requestedSubject && availableSubjects.includes(requestedSubject) ? requestedSubject : preferences.subjects[0] || subjects[0]);
+  const [subject, setSubject] = useState(requestedSubject && availableSubjects.includes(requestedSubject) ? requestedSubject : preferences.subjects.find(name => availableSubjects.includes(name)) || availableSubjects[0]);
   const [configuring, setConfiguring] = useState(false);
   const [difficulty, setDifficulty] = useState<QuizGenerationInput['difficulty']>('medium');
   const [questionType, setQuestionType] = useState<QuizGenerationInput['questionType']>('mixed');
@@ -33,25 +33,27 @@ export default function QuizScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
-  const suggestedTopics = Object.hasOwn(subjectTopics, subject) ? subjectTopics[subject] : [];
+  useEffect(() => () => { controller.current?.abort(); controller.current = null; }, []);
+  const targets = practiceTargets.filter(([grade, name]) => grade === preferences.grade && name === subject);
+  const competency = targets.find(([, , name]) => name === effectiveTopic)?.[3];
+  const suggestedTopics = targets.length ? targets.map(([, , name]) => name) : Object.hasOwn(subjectTopics, subject) ? subjectTopics[subject] : [];
   function changeSubject(value: string) {
     if (value === subject) return;
     setSubject(value); setTopic(''); setCustomTopic(''); setNotes(null); setError('');
   }
   async function start() {
-    if (loading || !effectiveTopic) return;
+    if (controller.current || !effectiveTopic) return;
     setLoading(true); setError('');
     const request = new AbortController(); controller.current = request;
     const timeout = setTimeout(() => request.abort(), 60000);
     try {
-      const result = await generateQuiz({ subject, topic: effectiveTopic, grade: preferences.grade || preferences.level, scenarioBased, difficulty, questionType, questionCount: Number(questionCount), ...(notes?.text.trim() ? { notes: notes.text } : {}) }, request.signal);
+      const result = await generateQuiz({ subject, topic: effectiveTopic, grade: preferences.grade || preferences.level, level: preferences.level || undefined, pathway: preferences.pathway, competency, curriculum: competency ? 'Zambia CBC' : 'General practice', scenarioBased, difficulty, questionType, questionCount: Number(questionCount), ...(notes?.text.trim() ? { notes: notes.text } : {}) }, request.signal);
       if (!request.signal.aborted) setQuiz(result);
     } catch (error) {
       if (controller.current === request) setError(request.signal.aborted ? 'Generation took too long. Please try again.' : error instanceof Error ? error.message : 'Could not generate quiz.');
     } finally {
       clearTimeout(timeout);
-      if (controller.current === request) setLoading(false);
+      if (controller.current === request) { controller.current = null; setLoading(false); }
     }
   }
   if (quiz) return <QuizPlayer key={quiz.id} quiz={quiz} onExit={() => { setQuiz(null); setConfiguring(false); }} />;
@@ -62,7 +64,8 @@ export default function QuizScreen() {
       <QuizDropdown label="Topic" options={suggestedTopics} value={topic} onChange={value => { setTopic(value); setCustomTopic(''); }} disabled={loading} placeholder="Select a suggested topic" />
       <TextField label="Or enter a custom topic (optional)" placeholder="What would you like to practise?" value={customTopic} maxLength={200} editable={!loading} onChangeText={setCustomTopic} />
     </Card>
-    <QuizNotes value={notes} onChange={setNotes} disabled={loading || configuring} />
+    <Label muted size={13}>{competency || 'General practice · Topic alignment has not been verified for this year.'}</Label>
+    <QuizNotes key={subject} value={notes} onChange={setNotes} disabled={loading || configuring} />
     <Button title="GO" disabled={!effectiveTopic} onPress={() => { setError(''); setConfiguring(true); }} />
     <Modal visible={configuring} transparent animationType="slide" onRequestClose={() => { if (!loading) setConfiguring(false); }}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000066' }}>

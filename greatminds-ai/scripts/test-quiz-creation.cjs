@@ -99,3 +99,30 @@ test('display normalization preserves real line breaks and legitimate apostrophe
   assert.equal(formatDisplayText('First\\nSecond'), 'First\nSecond');
   assert.equal(formatDisplayText('Learner’s notes'), 'Learner’s notes');
 });
+
+test('profile selects primary learning areas and distinct ordinary secondary pathways', () => {
+  const { gradesForLevel, subjectsForProfile, practiceTargets, subjects } = load('src/data/learning.ts');
+  assert.equal(gradesForLevel('Primary School').join(','), 'Grade 1,Grade 2,Grade 3,Grade 4,Grade 5,Grade 6');
+  assert.equal(gradesForLevel('Ordinary Secondary').join(','), 'Form 1,Form 2,Form 3,Form 4');
+  assert.equal(gradesForLevel('Advanced Secondary').join(','), 'Form 5,Form 6');
+  assert.ok(subjectsForProfile({ level: 'Primary School', grade: 'Grade 2' }).includes('Mathematics and Science'));
+  const options = pathway => subjectsForProfile({ level: 'Ordinary Secondary', grade: 'Form 1', pathway });
+  assert.ok(options('Natural Sciences').includes('Biology'));
+  assert.ok(options('Agricultural Science').includes('Agricultural Science'));
+  assert.ok(!options('Agricultural Science').includes('Biology'));
+  for (const grade of ['Form 1', 'Form 2']) {
+    for (const subject of subjects) assert.ok(practiceTargets.some(([g, s]) => g === grade && s === subject));
+  }
+  const [, subject, topic, competency] = practiceTargets[0];
+  const context = { ...settings, subject, topic, competency, grade: 'Form 1', level: 'Ordinary Secondary', pathway: 'Natural Sciences' };
+  const { parseGenerationInput } = require('../src/types/quiz.ts');
+  const body = parseGenerationInput(quizService().buildQuizRequest(context));
+  assert.deepEqual(body, { ...context, curriculum: 'Zambia CBC' });
+});
+test('notes reject missing and unsupported files before upload', async () => {
+  const service = notesService(() => assert.fail('unexpected upload'));
+  const file = { uri: 'file:///notes.txt', name: 'notes.txt', mimeType: 'text/plain', size: 10 };
+  for (const invalid of [{ uri: '' }, { size: 0 }, { mimeType: 'application/javascript' }]) {
+    await assert.rejects(service.extractNotes({ ...file, ...invalid }, new AbortController().signal), /without notes/);
+  }
+});

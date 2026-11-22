@@ -11,7 +11,16 @@ export function parseExtractedNotes(value: unknown): string {
 }
 
 export async function extractNotes(file: NoteFile, signal: AbortSignal): Promise<NoteAttachment> {
-  if (file.size !== undefined && file.size > MAX_NOTE_FILE_SIZE) throw new Error('Choose a file smaller than 10 MB, or continue without notes.');
+  if (!file.uri?.trim() || !file.name?.trim() || file.size === 0 || file.file?.size === 0) {
+    throw new Error('The selected file is empty or missing. Choose another file or continue without notes.');
+  }
+  const supportedType = /^image\/(jpeg|png|webp|gif|heic|heif|bmp|tiff)$/i.test(file.mimeType)
+    || ['application/pdf', 'text/plain', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(file.mimeType);
+  const knownExtension = /\.(jpe?g|png|webp|gif|heic|heif|bmp|tiff?|pdf|txt|docx)$/i.test(file.name);
+  if (!supportedType && !(file.mimeType === 'application/octet-stream' && knownExtension)) {
+    throw new Error('Choose an image, PDF, TXT or DOCX file, or continue without notes.');
+  }
+  if (Math.max(file.size ?? 0, file.file?.size ?? 0) > MAX_NOTE_FILE_SIZE) throw new Error('Choose a file smaller than 10 MB, or continue without notes.');
   const endpoint = process.env.EXPO_PUBLIC_NOTES_API_URL;
   if (!endpoint || !/^https:\/\//i.test(endpoint)) throw new Error('Notes processing is not connected. You can still generate a quiz without notes.');
   const body = new FormData();

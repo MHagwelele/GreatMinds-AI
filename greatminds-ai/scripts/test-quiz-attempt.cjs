@@ -190,3 +190,11 @@ test('backtracking across scenario groups preserves checked answers, drafts and 
   assert.equal(state.answers.q3[0], 'b');
   assert.equal(state.elapsedMs, 700);
 });
+
+test('late press from the previous question cannot select or submit the next answer', () => {
+  const quiz = fixture();
+  let state = event(quiz, createAttempt(quiz, 0), 'close-scenario', 0);
+  state = event(quiz, answered(quiz, state, 10), 'next', 20);
+  const late = event(quiz, state, 'answer', 21, { questionId: 'q1', answers: ['a'] });
+  assert.strictEqual(late, state);
+});

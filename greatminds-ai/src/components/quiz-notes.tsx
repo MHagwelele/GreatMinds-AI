@@ -26,12 +26,14 @@ export function QuizNotes({ value, onChange, disabled }: { value: NoteAttachment
         if (!permission.granted) throw new Error('Camera access was not granted. Upload a file instead, or continue without notes.');
         const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
         if (result.canceled || controller.signal.aborted) return;
-        const asset = result.assets[0];
+        const asset = result.assets?.[0];
+        if (!asset?.uri) throw new Error('The selected file is unavailable. Choose another or continue without notes.');
         file = { uri: asset.uri, name: asset.fileName || 'captured-notes.jpg', mimeType: asset.mimeType || 'image/jpeg', size: asset.fileSize, file: asset.file };
       } else {
         const result = await DocumentPicker.getDocumentAsync({ type: ['image/*', 'application/pdf', 'text/plain', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'], multiple: false, copyToCacheDirectory: true });
         if (result.canceled || controller.signal.aborted) return;
-        const asset = result.assets[0];
+        const asset = result.assets?.[0];
+        if (!asset?.uri) throw new Error('The selected file is unavailable. Choose another or continue without notes.');
         file = { uri: asset.uri, name: asset.name, mimeType: asset.mimeType || 'application/octet-stream', size: asset.size, file: asset.file };
       }
       timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 60000);

@@ -25,6 +25,7 @@ const themes = {
   }
 };
 type Preferences = {
+  pathway?: string;
   level: string;
   grade: string;
   goals: string[];

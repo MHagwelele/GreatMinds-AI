@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Image, Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, AccessibilityInfo, Animated, Image, Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Label } from '@/components/ui-kit';
 import { useApp } from '@/state/app-state';
@@ -15,7 +15,7 @@ export function ScenarioOverlay({ scenario, introduction, onClose }: { scenario:
     let active = true;
     void AccessibilityInfo.isReduceMotionEnabled().then(reduced => {
       if (!active) return;
-      Animated.timing(motion, { toValue: 1, duration: reduced ? 0 : 240, useNativeDriver: true }).start();
+      Animated.timing(motion, { toValue: 1, duration: reduced ? 0 : 240, useNativeDriver: Platform.OS !== 'web' }).start();
     }).catch(() => { if (active) motion.setValue(1); });
     const timeout = setTimeout(() => setReady(true), readingPeriod(scenario.description));
     return () => { active = false; clearTimeout(timeout); motion.stopAnimation(); };

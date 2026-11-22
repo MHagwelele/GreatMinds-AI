@@ -189,6 +189,10 @@ export type QuizGenerationInput = {
   subject: string;
   topic: string;
   grade: string;
+  curriculum?: string;
+  level?: string;
+  pathway?: string;
+  competency?: string;
   scenarioBased: boolean;
   difficulty: 'easy' | 'medium' | 'hard';
   questionType: 'mixed' | Question['type'];
@@ -210,7 +214,11 @@ export function parseGenerationInput(value: unknown): QuizGenerationInput {
   const grade = typeof data.grade === 'string' ? data.grade.trim() : '';
   if (grade.length > 120) throw new Error('Grade is too long.');
   const notes = data.notes === undefined ? undefined : typeof data.notes === 'string' && !data.notes.trim() ? undefined : text(data.notes, 30000);
-  return { subject: text(data.subject, 200), topic: text(data.topic, 200), grade, difficulty: difficulty as QuizGenerationInput['difficulty'], questionType: questionType as QuizGenerationInput['questionType'], questionCount: Number(questionCount), scenarioBased: data.scenarioBased === true, ...(notes ? { notes } : {}) };
+  const context: Partial<QuizGenerationInput> = {};
+  for (const field of ['curriculum', 'level', 'pathway', 'competency'] as const) {
+    if (data[field] !== undefined) context[field] = text(data[field], field === 'competency' ? 500 : 120);
+  }
+  return { ...context, subject: text(data.subject, 200), topic: text(data.topic, 200), grade, difficulty: difficulty as QuizGenerationInput['difficulty'], questionType: questionType as QuizGenerationInput['questionType'], questionCount: Number(questionCount), scenarioBased: data.scenarioBased === true, ...(notes ? { notes } : {}) };
 }
 
 /** Validates the generated contract without changing legacy quiz/preview data. */

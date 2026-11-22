@@ -156,3 +156,9 @@ test('wrong single selection highlights exactly one correct option and one error
   const q = { ...question, choices: ['a','b','c'].map(id => ({ id, text: id })), correctAnswers: ['a'] };
   assert.deepEqual(gradeQuestion(q, ['b']).choices, { a: 'correct-unselected', b: 'incorrect-selected', c: 'neutral' });
 });
+test('equivalent numeric distractors reject, while different required forms can coexist', () => {
+  const q = { ...question, type: 'multiple-choice', subject: 'Mathematics', prompt: 'Which value is smallest?',
+    choices: [{ id: 'a', text: '1/2' }, { id: 'b', text: '50%' }], correctAnswers: ['a'] };
+  assert.throws(() => parseQuiz({ ...fixture(), questions: [q] }), /duplicate/);
+  assert.doesNotThrow(() => parseQuiz({ ...fixture(), questions: [{ ...q, prompt: 'Which is written as a fraction?' }] }));
+});

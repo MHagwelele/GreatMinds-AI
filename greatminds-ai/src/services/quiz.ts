@@ -4,7 +4,7 @@ export type { QuizGenerationInput } from '@/types/quiz';
 
 export function buildQuizRequest(input: QuizGenerationInput) {
   const { notes, ...settings } = input;
-  return { ...settings, curriculum: 'Zambia CBC', ...(notes?.trim() ? { notes: notes.trim(), grounding: 'notes-first' } : {}) };
+  return { ...settings, curriculum: input.curriculum || 'Zambia CBC', ...(notes?.trim() ? { notes: notes.trim(), grounding: 'notes-first' } : {}) };
 }
 
 // Public URL only. Provider credentials and AI generation belong on the server.

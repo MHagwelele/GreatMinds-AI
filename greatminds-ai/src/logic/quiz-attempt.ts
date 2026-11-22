@@ -10,9 +10,9 @@ export type Attempt = {
   overlay: { scenarioId: string; introduction: boolean } | null;
   quit: boolean;
 };
-export type AttemptAction =
+export type AttemptAction = (
   | { type: 'tick' | 'close-scenario' | 'open-scenario' | 'check' | 'previous' | 'next' | 'quit' | 'cancel-quit' | 'retry' | 'review' | 'results'; now: number }
-  | { type: 'answer'; answers: string[]; now: number };
+  | { type: 'answer'; answers: string[]; now: number }) & { questionId?: string };
 
 export function currentScenario(quiz: Quiz, state: Pick<Attempt, 'index'>) {
   return quiz.scenarios.find(s => s.id === quiz.questions[state.index].scenarioId);
@@ -55,6 +55,7 @@ export function reduceAttempt(quiz: Quiz, previous: Attempt, action: AttemptActi
   if (action.type === 'results' && state.phase === 'review') return { ...state, phase: 'results' };
   if (state.phase !== 'answering') return state;
   const question = quiz.questions[state.index];
+  if (action.questionId !== undefined && action.questionId !== question.id) return previous;
   const submitted = checkedGrade(state.checked, question.id);
   switch (action.type) {
     case 'answer':

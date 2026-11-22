@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { Button, Card, Label, ScreenContainer, SubjectTile } from '@/components/ui-kit';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { DashboardOverlays, type DashboardPanel } from '@/components/dashboard-overlays';
-import { dailyTip, subjects, subjectIcons } from '@/data/learning';
+import { dailyTip, subjectsForProfile, subjects, subjectIcons } from '@/data/learning';
 import { palette, useApp } from '@/state/app-state';
 export default function Home() {
   const {
@@ -52,7 +52,7 @@ export default function Home() {
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: 10
-    }}>{Array.from(new Set([...preferences.subjects, ...subjects])).map(title => <SubjectTile key={title} title={title} icon={subjectIcons[subjects.indexOf(title)] || '📖'} onPress={() => router.push({
+    }}>{subjectsForProfile(preferences).map(title => <SubjectTile key={title} title={title} icon={subjectIcons[subjects.indexOf(title)] || '📖'} onPress={() => router.push({
         pathname: '/quiz',
         params: {
           subject: title
