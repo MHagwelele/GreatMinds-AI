@@ -35,9 +35,10 @@ export function isTextQuestion(type: Question['type']) {
 const normalizeText = (value: string) => value.normalize('NFKC').trim().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').toLowerCase();
 const requiresForm = /\b(factor\w*|expand\w*|round\w*|decimal\w*|significant|units?|notation|form|format|fraction|coefficient|standard|scientific|order\w*|simplest|collect|like terms|combin\w*)\b/i;
 
-function answerMode(question: Pick<Question, 'answerMode' | 'prompt' | 'correctAnswers'>): AnswerMode {
+function answerMode(question: Pick<Question, 'answerMode' | 'prompt' | 'correctAnswers' | 'subject'>): AnswerMode {
   if ((question.answerMode === 'polynomial' || question.answerMode === 'numeric') && requiresForm.test(question.prompt)) return 'exact-math';
   if (question.answerMode) return question.answerMode;
+  if (question.subject === 'Mathematics' && !requiresForm.test(question.prompt) && question.correctAnswers.every(value => rationalKey(value) !== undefined)) return 'numeric';
   // Legacy quizzes have no grading metadata. Infer math only from a math instruction and answer.
   if (/^\s*(simplify|expand|factor\w*|round\w*|evaluate)\b/i.test(question.prompt)
       && /^[0-9a-zA-Z+*^()−–×·⋅⁰¹²³⁴⁵⁶⁷⁸⁹.\s\/-]+$/.test(question.correctAnswers[0])
@@ -50,8 +51,9 @@ function answerMode(question: Pick<Question, 'answerMode' | 'prompt' | 'correctA
 
 // Exact decimal, percentage or integer ratio. Bounds limit BigInt work.
 function rationalKey(value: string): string | undefined {
-  const clean = mathNotation(value);
+  let clean = mathNotation(value);
   if (clean.length > 64) return;
+  if (/^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?%?$/.test(clean)) clean = clean.replaceAll(',', '');
   let numerator: bigint;
   let denominator: bigint;
   const fraction = /^([+-]?\d+)\/([+-]?\d+)$/.exec(clean);
@@ -72,6 +74,18 @@ function rationalKey(value: string): string | undefined {
   while (b) [a, b] = [b, a % b];
   if (denominator / a < 0n) a = -a;
   return String(numerator / a) + '/' + String(denominator / a);
+}
+
+// Use a tolerance only if the question explicitly states it in absolute units.
+function withinStatedTolerance(actual: string, expected: string, prompt: string) {
+  const match = /\babsolute tolerance (?:of )?(\d+(?:\.\d+)?)(?=[.!?]?(?:\s*$|\)))/i.exec(prompt);
+  const tolerance = match && rationalKey(match[1]);
+  if (!tolerance) return false;
+  const [a, b] = actual.split('/').map(BigInt);
+  const [c, d] = expected.split('/').map(BigInt);
+  const [limit, scale] = tolerance.split('/').map(BigInt);
+  const difference = (a * d - b * c) * scale;
+  return (difference < 0n ? -difference : difference) <= limit * b * d;
 }
 
 function normalizeAnswer(value: string, mode: AnswerMode) {
@@ -107,7 +121,7 @@ export function parseQuiz(value: unknown): Quiz {
     const prompt = text(q.prompt, 6000);
     let correctAnswers = rawAnswers;
     if (isTextQuestion(type)) {
-      const gradingMode = answerMode({ answerMode: mode ?? undefined, prompt, correctAnswers: rawAnswers });
+      const gradingMode = answerMode({ answerMode: mode ?? undefined, prompt, correctAnswers: rawAnswers, subject: typeof q.subject === 'string' ? q.subject : undefined });
       const seen = new Set<string>();
       correctAnswers = rawAnswers.filter(answer => {
         const normalized = normalizeAnswer(answer, gradingMode);
@@ -170,7 +184,7 @@ export function gradeQuestion(question: Question, answers: string[]): QuestionGr
       const key = rationalKey(response);
       const expectedKeys = accepted.map(rationalKey);
       if (key === undefined || expectedKeys.every(item => item === undefined)) status = 'needs-review';
-      else if (expectedKeys.includes(key)) status = 'correct';
+      else if (expectedKeys.some(expected => expected && (expected === key || withinStatedTolerance(key, expected, question.prompt)))) status = 'correct';
     } else if (mode === 'polynomial') {
       const actual = polynomialKey(normalized);
       const expectedKeys = accepted.map(polynomialKey);

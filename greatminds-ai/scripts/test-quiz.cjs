@@ -162,3 +162,19 @@ test('equivalent numeric distractors reject, while different required forms can 
   assert.throws(() => parseQuiz({ ...fixture(), questions: [q] }), /duplicate/);
   assert.doesNotThrow(() => parseQuiz({ ...fixture(), questions: [{ ...q, prompt: 'Which is written as a fraction?' }] }));
 });
+
+test('absolute tolerance is explicit, inclusive and never inferred for exact questions', () => {
+  const question = { type: 'fill-in-the-blank', prompt: 'Estimate ____. Use an absolute tolerance of 0.01.',
+    answerMode: 'numeric', correctAnswers: ['1000.50'], choices: [] };
+  assert.equal(gradeQuestion(question, ['1,000.49']).status, 'correct');
+  assert.equal(gradeQuestion(question, ['1000.51']).status, 'correct');
+  assert.equal(gradeQuestion(question, ['1000.5100001']).status, 'incorrect');
+  assert.equal(gradeQuestion({ ...question, prompt: 'Enter ____.' }, ['1000.51']).status, 'incorrect');
+});
+
+test('older mathematics questions with numerical keys still accept equivalent values', () => {
+  const q = { ...question, type: 'short-answer', choices: [], correctAnswers: ['1/2'],
+    subject: 'Mathematics', prompt: 'How much remains?' };
+  assert.equal(gradeQuestion(q, ['0.5']).status, 'correct');
+  assert.equal(gradeQuestion({ ...q, prompt: 'Write a fraction.' }, ['0.5']).status, 'incorrect');
+});

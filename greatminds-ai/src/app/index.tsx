@@ -10,5 +10,5 @@ export default function Start() {
     }}><Logo large /><View style={{
         gap: 14,
         alignItems: 'center'
-      }}><Label size={12} muted bold>YOUR NEXT CHAPTER STARTS HERE</Label><Label size={36} bold>A little practice.{'\n'}A brighter mind.</Label><Label muted size={17}>Make room for understanding, one study session at a time.</Label></View><Card><Label bold>Made for the way you learn</Label><Label muted>Choose your subjects. Find your focus. Build your confidence.</Label></Card></View><Label size={12} muted>PHASE 1 PREVIEW · No account required</Label></ScreenContainer>;
+      }}><Label size={12} muted bold>YOUR NEXT CHAPTER STARTS HERE</Label><Label size={36} bold>A little practice.{'\n'}A brighter mind.</Label><Label muted size={17}>Make room for understanding, one study session at a time.</Label></View><Card><Label bold>Made for the way you learn</Label><Label muted>Choose your subjects. Find your focus. Build your confidence.</Label></Card></View><Label size={12} muted>No account required</Label></ScreenContainer>;
 }

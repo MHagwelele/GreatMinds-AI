@@ -41,3 +41,11 @@ Early live probes: the sandbox denied outgoing connections. With network permiss
 Saved scripts/test-quiz-browser.cjs. Both independent viewport runs passed with fixture transport. The test performs a single generation request, checks real rendered controls, measures progress-to-question spacing and verifies 4/5 scoring, review, retry, quit and new quiz. It requires a running Expo Web app and an optional Chromium/Playwright installation.
 
 Updated server/live-check.mts passed three real HTTP POST /quiz requests to a fresh loopback server using the configured Gemini model. ICT 5 questions / 1 scenario, Mathematics 5 / 1 and English Language 5 / 2. All responses passed runtime validation. Existing localhost:3001/health returned 200, healthy and configured. The forwarded unauthenticated health URL returned 302. No forwarding permissions changed. Optional extraction endpoint is empty.
+
+## Gate 7 — local verification PASS; release PARTIALLY COMPLETE
+
+Final regressions in src/types/quiz.ts and scripts/test-quiz.cjs cover explicit absolute tolerance, grouped thousands, precision and old Mathematics questions without marking metadata. Updated the provider instruction and removed stale phase text from the entry screen. Final npm run test:quiz passed 64/64. Both TypeScript projects and ESLint passed. Two rendered fixture lifecycles passed. A separate local browser run completed one real five-question Mathematics quiz through the isolated HTTP backend and Gemini and displayed 5/5. The test harness directed its POST to loopback; the configured phone route remains blocked.
+
+Final Android and iOS production exports passed. Both contain Hermes bytecode and neither contains the configured key literal. Export path /tmp/greatminds-phase2-final-native. Temporary Expo QA server stopped. The existing port-3001 service was left running. Node reports a module format inference warning in test runners. Metro reported colour-environment warnings during export; both commands exited successfully.
+
+Final release status **PARTIALLY COMPLETE**. Forwarded access, physical OS behaviours, live OCR and independent educator review remain open. No access controls, billing, accounts or public deployment settings changed. Final deliverable PHASE2-FINAL-REPORT.md. Checkpoint history is available with git log --oneline codex/phase2-completion.
