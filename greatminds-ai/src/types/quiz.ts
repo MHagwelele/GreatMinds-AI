@@ -1,0 +1,201 @@
+import { mathNotation, polynomialKey } from './polynomial.ts';
+
+export type Scenario = { id: string; title: string; description: string; imageReference?: string };
+type AnswerMode = 'text' | 'polynomial' | 'exact-math';
+export type Question = {
+  id: string;
+  type: 'multiple-choice' | 'multiple-select' | 'true-false' | 'short-answer' | 'fill-in-the-blank';
+  prompt: string;
+  choices: { id: string; text: string }[];
+  correctAnswers: string[];
+  answerMode?: AnswerMode;
+  explanation: string;
+  scenarioId?: string;
+  subject?: string;
+  topic?: string;
+  difficulty?: 'easy' | 'medium' | 'hard';
+};
+export type Quiz = { id: string; title: string; durationSeconds: number; scenarios: Scenario[]; questions: Question[] };
+
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid quiz data. Please generate another quiz.');
+  return value as Record<string, unknown>;
+}
+function text(value: unknown, limit: number): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > limit) throw new Error('Quiz content is missing or too long. Please generate another quiz.');
+  return value.trim();
+}
+function unique(ids: string[]) {
+  if (new Set(ids).size !== ids.length) throw new Error('Quiz contains duplicate IDs. Please generate another quiz.');
+}
+export function isTextQuestion(type: Question['type']) {
+  return type === 'short-answer' || type === 'fill-in-the-blank';
+}
+
+const normalizeText = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+const requiresForm = /\b(factor\w*|expand\w*|round\w*|decimal\w*|significant|units?|notation|form|format|fraction|coefficient|standard|scientific|order\w*|simplest|collect|like terms|combin\w*)\b/i;
+
+function answerMode(question: Pick<Question, 'answerMode' | 'prompt' | 'correctAnswers'>): AnswerMode {
+  if (question.answerMode === 'polynomial' && requiresForm.test(question.prompt)) return 'exact-math';
+  if (question.answerMode) return question.answerMode;
+  // Legacy quizzes have no grading metadata. Infer math only from a math instruction and answer.
+  if (/^\s*(simplify|expand|factor\w*|round\w*|evaluate)\b/i.test(question.prompt)
+      && /^[0-9a-zA-Z+*^()−–×·⋅⁰¹²³⁴⁵⁶⁷⁸⁹.\s\/-]+$/.test(question.correctAnswers[0])
+      && /[0-9+*/^()−–×⁰¹²³⁴⁵⁶⁷⁸⁹-]/.test(question.correctAnswers[0])) {
+    return /^\s*simplify\b/i.test(question.prompt) && !requiresForm.test(question.prompt)
+      ? 'polynomial' : 'exact-math';
+  }
+  return 'text';
+}
+
+function normalizeAnswer(value: string, mode: AnswerMode) {
+  return mode === 'text' ? normalizeText(value) : mathNotation(value);
+}
+
+export function parseQuiz(value: unknown): Quiz {
+  const data = record(value);
+  if (!Array.isArray(data.questions) || !data.questions.length || data.questions.length > 50) throw new Error('A quiz must contain 1–50 questions.');
+  if (data.scenarios !== undefined && (!Array.isArray(data.scenarios) || data.scenarios.length > 50)) throw new Error('Invalid scenarios.');
+  const scenarios: Scenario[] = ((data.scenarios || []) as unknown[]).map(value => {
+    const s = record(value);
+    const image = typeof s.imageReference === 'string' ? s.imageReference.trim() : '';
+    const imageReference = image.length <= 2048 && /^https:\/\/[^/\s?#]+(?:[/?#][^\s]*)?$/i.test(image) ? image : undefined;
+    return { id: text(s.id, 120), title: text(s.title, 200), description: text(s.description, 30000), imageReference };
+  });
+  unique(scenarios.map(s => s.id));
+  const questions: Question[] = data.questions.map(value => {
+    const q = record(value);
+    if (typeof q.type !== 'string' || !['multiple-choice', 'multiple-select', 'true-false', 'short-answer', 'fill-in-the-blank'].includes(q.type)) throw new Error('Unsupported question type.');
+    const type = q.type as Question['type'];
+    const choices = Array.isArray(q.choices) ? q.choices.map(value => { const c = record(value); return { id: text(c.id, 120), text: text(c.text, 2000) }; }) : [];
+    unique(choices.map(c => c.id));
+    if (!['short-answer', 'fill-in-the-blank'].includes(type) && (choices.length < 2 || choices.length > 8)) throw new Error('Invalid answer choices.');
+    if (!Array.isArray(q.correctAnswers) || !q.correctAnswers.length || q.correctAnswers.length > 20) throw new Error('Missing correct answers.');
+    const rawAnswers = q.correctAnswers.map(a => text(a, 2000));
+    const mode = q.answerMode;
+    if (mode != null && (!isTextQuestion(type) || (mode !== 'text' && mode !== 'polynomial' && mode !== 'exact-math'))) throw new Error('Invalid answer grading mode.');
+    const prompt = text(q.prompt, 6000);
+    let correctAnswers = rawAnswers;
+    if (isTextQuestion(type)) {
+      const gradingMode = answerMode({ answerMode: mode ?? undefined, prompt, correctAnswers: rawAnswers });
+      const seen = new Set<string>();
+      correctAnswers = rawAnswers.filter(answer => {
+        const normalized = normalizeAnswer(answer, gradingMode);
+        if (seen.has(normalized)) return false;
+        seen.add(normalized);
+        return true;
+      });
+    }
+    if (!isTextQuestion(type)) unique(correctAnswers);
+    if (!['short-answer', 'fill-in-the-blank'].includes(type) && correctAnswers.some(id => !choices.some(c => c.id === id))) throw new Error('Invalid correct answer.');
+    if (['multiple-choice', 'true-false'].includes(type) && correctAnswers.length !== 1) throw new Error('Expected one correct answer.');
+    const scenarioId = q.scenarioId == null ? undefined : text(q.scenarioId, 120);
+    if (scenarioId && !scenarios.some(s => s.id === scenarioId)) throw new Error('A question references a missing scenario. Please regenerate.');
+    const subject = q.subject === undefined ? undefined : text(q.subject, 200);
+    const topic = q.topic === undefined ? undefined : text(q.topic, 200);
+    const difficulty = q.difficulty === undefined ? undefined : text(q.difficulty, 20);
+    if (difficulty && !['easy', 'medium', 'hard'].includes(difficulty)) throw new Error('Invalid question difficulty.');
+    return { subject, topic, difficulty: difficulty as Question['difficulty'], id: text(q.id, 120), type, prompt, choices, correctAnswers, ...(mode ? { answerMode: mode } : {}), explanation: text(q.explanation, 10000), scenarioId };
+  });
+  unique(questions.map(q => q.id));
+  if (!Number.isInteger(data.durationSeconds) || Number(data.durationSeconds) < 30 || Number(data.durationSeconds) > 14400) throw new Error('Invalid quiz duration.');
+  return { id: text(data.id, 120), title: text(data.title, 200), durationSeconds: Number(data.durationSeconds), scenarios, questions };
+}
+export const readingPeriod = (description: string) => Math.min(600000, Math.max(15000, Math.ceil(description.trim().split(/\s+/).length / 180 * 60000)));
+export type ChoiceFeedback = 'correct-selected' | 'correct-unselected' | 'incorrect-selected' | 'neutral';
+
+export type QuestionGrade = {
+  status: 'correct' | 'incorrect' | 'needs-review' | 'unanswered';
+  expectedAnswer: string;
+  expectedLabel: 'Correct answer' | 'Correct answers';
+  response: string;
+  choices: Record<string, ChoiceFeedback>;
+};
+
+export function gradeQuestion(question: Question, answers: string[]): QuestionGrade {
+  const textAnswer = isTextQuestion(question.type);
+  const selected = new Set(answers);
+  const expected = new Set(question.correctAnswers);
+  const expectedAnswer = textAnswer ? question.correctAnswers[0] : question.choices
+    .filter(choice => expected.has(choice.id)).map(choice => choice.text).join(', ');
+  const response = textAnswer ? answers[0]?.trim() : question.choices
+    .filter(choice => selected.has(choice.id)).map(choice => choice.text).join(', ');
+  const choices: Record<string, ChoiceFeedback> = Object.fromEntries(question.choices.map(({ id }) => [
+    id,
+    expected.has(id) ? selected.has(id) ? 'correct-selected' : 'correct-unselected'
+      : selected.has(id) ? 'incorrect-selected' : 'neutral',
+  ]));
+  let status: QuestionGrade['status'] = 'incorrect';
+  if (!response && !answers.some(answer => answer.trim())) {
+    status = 'unanswered';
+  } else if (!textAnswer) {
+    if (selected.size === expected.size && [...expected].every(id => selected.has(id))) status = 'correct';
+  } else if (response) {
+    const mode = answerMode(question);
+    const normalized = normalizeAnswer(response, mode);
+    const accepted = question.correctAnswers.map(answer => normalizeAnswer(answer, mode));
+    if (accepted.includes(normalized)) {
+      status = 'correct';
+    } else if (mode === 'polynomial') {
+      const actual = polynomialKey(normalized);
+      const expectedKeys = accepted.map(polynomialKey);
+      if (actual !== undefined && expectedKeys.includes(actual)) status = 'correct';
+      else if (actual === undefined || expectedKeys.every(key => key === undefined)) status = 'needs-review';
+    }
+  }
+  return { status, expectedAnswer, expectedLabel: question.type === 'multiple-select' ? 'Correct answers' : 'Correct answer', response: response || 'Not answered', choices };
+}
+
+export function isCorrect(question: Question, answers: string[]) {
+  return gradeQuestion(question, answers).status === 'correct';
+}
+
+export type QuizGenerationInput = {
+  subject: string;
+  topic: string;
+  grade: string;
+  scenarioBased: boolean;
+  difficulty: 'easy' | 'medium' | 'hard';
+  questionType: 'mixed' | Question['type'];
+  questionCount: number;
+  notes?: string;
+};
+
+/** Shared trust boundary for HTTP input; only subject and topic are required. */
+export function parseGenerationInput(value: unknown): QuizGenerationInput {
+  const data = record(value);
+  const difficulty = data.difficulty ?? 'medium';
+  const questionType = data.questionType ?? 'mixed';
+  const questionCount = data.questionCount ?? 10;
+  if (typeof difficulty !== 'string' || !['easy', 'medium', 'hard'].includes(difficulty)) throw new Error('Choose a valid difficulty.');
+  if (typeof questionType !== 'string' || !['mixed', 'multiple-choice', 'multiple-select', 'true-false', 'short-answer', 'fill-in-the-blank'].includes(questionType)) throw new Error('Choose a valid question type.');
+  if (!Number.isInteger(questionCount) || Number(questionCount) < 1 || Number(questionCount) > 50) throw new Error('Choose between 1 and 50 questions.');
+  if (data.scenarioBased !== undefined && typeof data.scenarioBased !== 'boolean') throw new Error('Invalid scenario mode.');
+  if (data.grade !== undefined && typeof data.grade !== 'string') throw new Error('Invalid grade.');
+  const grade = typeof data.grade === 'string' ? data.grade.trim() : '';
+  if (grade.length > 120) throw new Error('Grade is too long.');
+  const notes = data.notes === undefined ? undefined : typeof data.notes === 'string' && !data.notes.trim() ? undefined : text(data.notes, 30000);
+  return { subject: text(data.subject, 200), topic: text(data.topic, 200), grade, difficulty: difficulty as QuizGenerationInput['difficulty'], questionType: questionType as QuizGenerationInput['questionType'], questionCount: Number(questionCount), scenarioBased: data.scenarioBased === true, ...(notes ? { notes } : {}) };
+}
+
+/** Validates the generated contract without changing legacy quiz/preview data. */
+export function validateGeneratedQuiz(value: unknown, input: QuizGenerationInput): Quiz {
+  const quiz = parseQuiz(value);
+  if (quiz.questions.length !== input.questionCount) throw new Error('The AI returned the wrong number of questions. Please try again.');
+  const prompts = new Set<string>();
+  for (const q of quiz.questions) {
+    if (q.subject !== input.subject || q.topic !== input.topic || q.difficulty !== input.difficulty) throw new Error('The generated quiz does not match the selected subject, topic or difficulty.');
+    if (input.questionType !== 'mixed' && q.type !== input.questionType) throw new Error('The AI returned the wrong question type.');
+    const normalized = q.prompt.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (prompts.has(normalized)) throw new Error('The AI repeated a question. Please try again.');
+    prompts.add(normalized);
+    if (new Set(q.choices.map(c => c.text.toLowerCase())).size !== q.choices.length) throw new Error('The AI repeated an answer choice.');
+    if (q.type === 'true-false' && (q.choices.length !== 2 || !q.choices.some(c => c.id === 'true') || !q.choices.some(c => c.id === 'false'))) throw new Error('Invalid true/false choices.');
+    if (['short-answer', 'fill-in-the-blank'].includes(q.type) && q.choices.length) throw new Error('Text answers should not have choices.');
+    if (q.type === 'fill-in-the-blank' && (q.prompt.match(/_{2,}/g) || []).length !== 1) throw new Error('Fill-in-the-blank questions must have one blank.');
+    if (!input.scenarioBased && q.scenarioId) throw new Error('The AI returned a scenario for a regular quiz.');
+  }
+  if (quiz.scenarios.some(s => !quiz.questions.some(q => q.scenarioId === s.id))) throw new Error('The AI returned an unused scenario.');
+  if (!input.scenarioBased && quiz.scenarios.length) throw new Error('Regular quizzes must not contain scenarios.');
+  return quiz;
+}

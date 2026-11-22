@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "GreatMinds AI",
+    "slug": "greatminds-ai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/greatminds-logo.png",
+    "scheme": "greatmindsai",
+    "userInterfaceStyle": "automatic",
+    "ios": {},
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#101210",
+        "foregroundImage": "./assets/images/greatminds-logo.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "output": "server",
+      "favicon": "./assets/images/greatminds-logo.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F7F8FA",
+          "image": "./assets/images/greatminds-logo.png",
+          "imageWidth": 144,
+          "dark": {
+            "backgroundColor": "#101210"
+          }
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow GreatMinds AI to capture notes for your quiz.",
+          "photosPermission": "Allow GreatMinds AI to select notes for your quiz.",
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}
