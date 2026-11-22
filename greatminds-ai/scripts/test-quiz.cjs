@@ -144,3 +144,15 @@ test('multi-select grades an exact set and distinguishes missed, selected and in
   assert.equal(missing.choices.switch, 'correct-selected');
   assert.equal(missing.choices.cable, 'correct-unselected');
 });
+
+test('numeric grading accepts equivalent values and protects precision and required form', () => {
+  const q = { ...question, type: 'short-answer', prompt: 'What share is left?', answerMode: 'numeric', correctAnswers: ['0.5'] };
+  for (const value of ['1/2', '50%', '.50', '5e-1', '-2/-4']) assert.equal(gradeQuestion(q, [value]).status, 'correct');
+  for (const value of ['0.50000000000000001', '-50%']) assert.equal(gradeQuestion(q, [value]).status, 'incorrect');
+  assert.equal(gradeQuestion(q, ['sqrt(0.25)']).status, 'needs-review');
+  assert.equal(gradeQuestion({ ...q, prompt: 'Give a decimal.' }, ['1/2']).status, 'incorrect');
+});
+test('wrong single selection highlights exactly one correct option and one error', () => {
+  const q = { ...question, choices: ['a','b','c'].map(id => ({ id, text: id })), correctAnswers: ['a'] };
+  assert.deepEqual(gradeQuestion(q, ['b']).choices, { a: 'correct-unselected', b: 'incorrect-selected', c: 'neutral' });
+});

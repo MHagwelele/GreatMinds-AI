@@ -21,3 +21,6 @@ Checkpoint status and remaining blockers are updated below.
 
 ## Gate 2 — PASS
 server/provider.mts, server/quiz.test.mts and src/types/quiz.ts now reject visually duplicate options and swapped true/false labels. A completed candidate failing validation gets one fresh attempt under the original deadline. Provider errors and safety blocks terminate immediately. Full mocked suite passed 55/55.
+
+## Gate 3 — PASS
+src/types/quiz.ts, server/provider.mts and scripts/test-quiz.cjs add exact rational comparison for numeric answers, preserve notation requirements and distinguish unsupported expressions. Single-choice feedback regression verifies all three option states. Full suite passed 57/57.

@@ -21,7 +21,7 @@ export function quizSchema(input: QuizGenerationInput) {
       type: { type: 'string', enum: input.questionType === 'mixed' ? questionTypes : [input.questionType] },
       choices: { type: 'array', items: object({ id: string, text: string }) },
       correctAnswers: { type: 'array', items: string }, explanation: string,
-      answerMode: { type: ['string', 'null'], enum: ['text', 'polynomial', 'exact-math', null] },
+      answerMode: { type: ['string', 'null'], enum: ['text', 'numeric', 'polynomial', 'exact-math', null] },
       scenarioId: { type: ['string', 'null'] },
     }) },
   });
@@ -47,7 +47,7 @@ Short-answer: no choices; correctAnswers contains short accepted text answers, i
 Fill-in-the-blank: exactly one ____ in the question, no choices, accepted missing words in correctAnswers.
 Put the canonical display answer first for short-answer and fill-in-the-blank. Include only distinct accepted alternatives after it; omit variants that differ only in case or whitespace.
 Set answerMode to null for choice questions and text for ordinary words or phrases. Use polynomial only when any equivalent integer polynomial in single-letter variables is acceptable.
-Use exact-math for other math and questions requiring a particular form, factorization, expansion, rounding, units or notation. Include only alternatives that meet the stated requirement.
+Use numeric for numerical values accepting equivalent fractions, percentages or decimals. Include permitted approximate answers as explicit alternatives. Use exact-math for other math and questions requiring a particular form, factorization, expansion, rounding, units or notation. Include only alternatives that meet the stated requirement.
 Mixed: vary supported question types when count allows.
 Use a realistic timer of 30–14400 seconds based on difficulty and count.
 If scenarioBased is true, incorporate fresh real-world CBC scenarios only where they help assess the requested learning.

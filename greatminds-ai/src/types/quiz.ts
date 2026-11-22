@@ -1,7 +1,7 @@
 import { mathNotation, polynomialKey } from './polynomial.ts';
 
 export type Scenario = { id: string; title: string; description: string; imageReference?: string };
-type AnswerMode = 'text' | 'polynomial' | 'exact-math';
+type AnswerMode = 'text' | 'numeric' | 'polynomial' | 'exact-math';
 export type Question = {
   id: string;
   type: 'multiple-choice' | 'multiple-select' | 'true-false' | 'short-answer' | 'fill-in-the-blank';
@@ -32,11 +32,11 @@ export function isTextQuestion(type: Question['type']) {
   return type === 'short-answer' || type === 'fill-in-the-blank';
 }
 
-const normalizeText = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+const normalizeText = (value: string) => value.normalize('NFKC').trim().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').toLowerCase();
 const requiresForm = /\b(factor\w*|expand\w*|round\w*|decimal\w*|significant|units?|notation|form|format|fraction|coefficient|standard|scientific|order\w*|simplest|collect|like terms|combin\w*)\b/i;
 
 function answerMode(question: Pick<Question, 'answerMode' | 'prompt' | 'correctAnswers'>): AnswerMode {
-  if (question.answerMode === 'polynomial' && requiresForm.test(question.prompt)) return 'exact-math';
+  if ((question.answerMode === 'polynomial' || question.answerMode === 'numeric') && requiresForm.test(question.prompt)) return 'exact-math';
   if (question.answerMode) return question.answerMode;
   // Legacy quizzes have no grading metadata. Infer math only from a math instruction and answer.
   if (/^\s*(simplify|expand|factor\w*|round\w*|evaluate)\b/i.test(question.prompt)
@@ -46,6 +46,32 @@ function answerMode(question: Pick<Question, 'answerMode' | 'prompt' | 'correctA
       ? 'polynomial' : 'exact-math';
   }
   return 'text';
+}
+
+// Exact decimal, percentage or integer ratio. Bounds limit BigInt work.
+function rationalKey(value: string): string | undefined {
+  const clean = mathNotation(value);
+  if (clean.length > 64) return;
+  let numerator: bigint;
+  let denominator: bigint;
+  const fraction = /^([+-]?\d+)\/([+-]?\d+)$/.exec(clean);
+  if (fraction) {
+    numerator = BigInt(fraction[1]);
+    denominator = BigInt(fraction[2]);
+    if (!denominator) return;
+  } else {
+    const decimal = /^([+-]?)(\d*\.?\d+)(?:e([+-]?\d{1,2}))?(%)?$/i.exec(clean);
+    if (!decimal) return;
+    const [whole, part = ''] = decimal[2].split('.');
+    numerator = BigInt(decimal[1] + whole + part);
+    const scale = part.length - Number(decimal[3] || 0) + (decimal[4] ? 2 : 0);
+    denominator = 10n ** BigInt(Math.max(0, scale));
+    numerator *= 10n ** BigInt(Math.max(0, -scale));
+  }
+  let a = numerator, b = denominator;
+  while (b) [a, b] = [b, a % b];
+  if (denominator / a < 0n) a = -a;
+  return String(numerator / a) + '/' + String(denominator / a);
 }
 
 function normalizeAnswer(value: string, mode: AnswerMode) {
@@ -70,11 +96,14 @@ export function parseQuiz(value: unknown): Quiz {
     const choices = Array.isArray(q.choices) ? q.choices.map(value => { const c = record(value); return { id: text(c.id, 120), text: text(c.text, 2000) }; }) : [];
     unique(choices.map(c => c.id));
     unique(choices.map(c => normalizeText(c.text)));
+    if (q.subject === 'Mathematics' && !requiresForm.test(String(q.prompt))) {
+      unique(choices.map(c => rationalKey(c.text)).filter(key => key !== undefined));
+    }
     if (!['short-answer', 'fill-in-the-blank'].includes(type) && (choices.length < 2 || choices.length > 8)) throw new Error('Invalid answer choices.');
     if (!Array.isArray(q.correctAnswers) || !q.correctAnswers.length || q.correctAnswers.length > 20) throw new Error('Missing correct answers.');
     const rawAnswers = q.correctAnswers.map(a => text(a, 2000));
     const mode = q.answerMode;
-    if (mode != null && (!isTextQuestion(type) || (mode !== 'text' && mode !== 'polynomial' && mode !== 'exact-math'))) throw new Error('Invalid answer grading mode.');
+    if (mode != null && (!isTextQuestion(type) || (mode !== 'text' && mode !== 'numeric' && mode !== 'polynomial' && mode !== 'exact-math'))) throw new Error('Invalid answer grading mode.');
     const prompt = text(q.prompt, 6000);
     let correctAnswers = rawAnswers;
     if (isTextQuestion(type)) {
@@ -137,6 +166,11 @@ export function gradeQuestion(question: Question, answers: string[]): QuestionGr
     const accepted = question.correctAnswers.map(answer => normalizeAnswer(answer, mode));
     if (accepted.includes(normalized)) {
       status = 'correct';
+    } else if (mode === 'numeric') {
+      const key = rationalKey(response);
+      const expectedKeys = accepted.map(rationalKey);
+      if (key === undefined || expectedKeys.every(item => item === undefined)) status = 'needs-review';
+      else if (expectedKeys.includes(key)) status = 'correct';
     } else if (mode === 'polynomial') {
       const actual = polynomialKey(normalized);
       const expectedKeys = accepted.map(polynomialKey);
