@@ -257,3 +257,20 @@ test('Gemini grading metadata and canonical answers survive provider parsing and
   assert.ok(isCorrect(delivered.questions[0], ['2*y+8*x']));
   assert.ok(isCorrect(delivered.questions[1], ['server']));
 });
+
+test('regenerates an ambiguous quiz once and respects the shared attempt limit', async () => {
+  const input = defaultInput();
+  const ambiguous = fixture(input);
+  ambiguous.questions[0].choices[1].text = 'Ｏption   A';
+  for (const recover of [true, false]) {
+    let calls = 0;
+    const fetchImpl: typeof fetch = async () => provider(envelope(++calls === 2 && recover ? fixture(input) : ambiguous))('unused');
+    const pending = generateFromAI(input, { apiKey: 'test-only', fetchImpl });
+    if (recover) assert.equal((await pending).questions.length, input.questionCount);
+    else await assert.rejects(pending, /did not match/);
+    assert.equal(calls, 2);
+  }
+  const reversed = fixture(input);
+  reversed.questions[1].choices.reverse().forEach((choice, index) => { choice.text = index ? 'False' : 'True'; });
+  assert.throws(() => validateGeneratedQuiz(reversed, input), /true\/false/);
+});

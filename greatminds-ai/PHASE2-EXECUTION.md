@@ -18,3 +18,6 @@ Baseline npm run typecheck and npm run lint passed. npm run test:quiz passed 54/
 7. Run lint, both TypeScript projects and Android export. Report physical device, service and curriculum verification limits separately.
 
 Checkpoint status and remaining blockers are updated below.
+
+## Gate 2 — PASS
+server/provider.mts, server/quiz.test.mts and src/types/quiz.ts now reject visually duplicate options and swapped true/false labels. A completed candidate failing validation gets one fresh attempt under the original deadline. Provider errors and safety blocks terminate immediately. Full mocked suite passed 55/55.

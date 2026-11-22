@@ -69,6 +69,7 @@ export function parseQuiz(value: unknown): Quiz {
     const type = q.type as Question['type'];
     const choices = Array.isArray(q.choices) ? q.choices.map(value => { const c = record(value); return { id: text(c.id, 120), text: text(c.text, 2000) }; }) : [];
     unique(choices.map(c => c.id));
+    unique(choices.map(c => normalizeText(c.text)));
     if (!['short-answer', 'fill-in-the-blank'].includes(type) && (choices.length < 2 || choices.length > 8)) throw new Error('Invalid answer choices.');
     if (!Array.isArray(q.correctAnswers) || !q.correctAnswers.length || q.correctAnswers.length > 20) throw new Error('Missing correct answers.');
     const rawAnswers = q.correctAnswers.map(a => text(a, 2000));
@@ -189,8 +190,7 @@ export function validateGeneratedQuiz(value: unknown, input: QuizGenerationInput
     const normalized = q.prompt.trim().toLowerCase().replace(/\s+/g, ' ');
     if (prompts.has(normalized)) throw new Error('The AI repeated a question. Please try again.');
     prompts.add(normalized);
-    if (new Set(q.choices.map(c => c.text.toLowerCase())).size !== q.choices.length) throw new Error('The AI repeated an answer choice.');
-    if (q.type === 'true-false' && (q.choices.length !== 2 || !q.choices.some(c => c.id === 'true') || !q.choices.some(c => c.id === 'false'))) throw new Error('Invalid true/false choices.');
+    if (q.type === 'true-false' && (q.choices.length !== 2 || !q.choices.some(c => c.id === 'true') || !q.choices.some(c => c.id === 'false') || q.choices.some(c => normalizeText(c.text) !== c.id))) throw new Error('Invalid true/false choices.');
     if (['short-answer', 'fill-in-the-blank'].includes(q.type) && q.choices.length) throw new Error('Text answers should not have choices.');
     if (q.type === 'fill-in-the-blank' && (q.prompt.match(/_{2,}/g) || []).length !== 1) throw new Error('Fill-in-the-blank questions must have one blank.');
     if (!input.scenarioBased && q.scenarioId) throw new Error('The AI returned a scenario for a regular quiz.');
