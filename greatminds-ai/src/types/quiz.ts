@@ -1,4 +1,5 @@
 import { mathNotation, polynomialKey } from './polynomial.ts';
+import { maximumMarks, parseRubric, type Evaluation, type MarkingRubric } from './evaluation.ts';
 
 export type Scenario = { id: string; title: string; description: string; imageReference?: string };
 type AnswerMode = 'text' | 'numeric' | 'polynomial' | 'exact-math';
@@ -9,6 +10,7 @@ export type Question = {
   choices: { id: string; text: string }[];
   correctAnswers: string[];
   answerMode?: AnswerMode;
+  rubric?: MarkingRubric;
   explanation: string;
   scenarioId?: string;
   subject?: string;
@@ -38,7 +40,7 @@ const requiresForm = /\b(factor\w*|expand\w*|round\w*|decimal\w*|significant|uni
 function answerMode(question: Pick<Question, 'answerMode' | 'prompt' | 'correctAnswers' | 'subject'>): AnswerMode {
   if ((question.answerMode === 'polynomial' || question.answerMode === 'numeric') && requiresForm.test(question.prompt)) return 'exact-math';
   if (question.answerMode) return question.answerMode;
-  if (question.subject === 'Mathematics' && !requiresForm.test(question.prompt) && question.correctAnswers.every(value => rationalKey(value) !== undefined)) return 'numeric';
+  if (question.subject === 'Mathematics' && question.correctAnswers.every(value => rationalKey(value) !== undefined)) return requiresForm.test(question.prompt) ? 'exact-math' : 'numeric';
   // Legacy quizzes have no grading metadata. Infer math only from a math instruction and answer.
   if (/^\s*(simplify|expand|factor\w*|round\w*|evaluate)\b/i.test(question.prompt)
       && /^[0-9a-zA-Z+*^()−–×·⋅⁰¹²³⁴⁵⁶⁷⁸⁹.\s\/-]+$/.test(question.correctAnswers[0])
@@ -88,7 +90,11 @@ function withinStatedTolerance(actual: string, expected: string, prompt: string)
   return (difference < 0n ? -difference : difference) <= limit * b * d;
 }
 
-function normalizeAnswer(value: string, mode: AnswerMode) {
+function normalizeAnswer(value: string, mode: AnswerMode, rubric?: MarkingRubric) {
+  if (mode === 'text' && rubric) {
+    const clean = value.normalize('NFC').trim().replace(/\s+/g, ' ');
+    return rubric.caseSensitive ? clean : clean.toLowerCase();
+  }
   return mode === 'text' ? normalizeText(value) : mathNotation(value);
 }
 
@@ -119,12 +125,14 @@ export function parseQuiz(value: unknown): Quiz {
     const mode = q.answerMode;
     if (mode != null && (!isTextQuestion(type) || (mode !== 'text' && mode !== 'numeric' && mode !== 'polynomial' && mode !== 'exact-math'))) throw new Error('Invalid answer grading mode.');
     const prompt = text(q.prompt, 6000);
+    const rubric = q.rubric == null ? undefined : parseRubric(q.rubric);
+    if (rubric && !isTextQuestion(type)) throw new Error('Choice questions use one mark.');
     let correctAnswers = rawAnswers;
     if (isTextQuestion(type)) {
       const gradingMode = answerMode({ answerMode: mode ?? undefined, prompt, correctAnswers: rawAnswers, subject: typeof q.subject === 'string' ? q.subject : undefined });
       const seen = new Set<string>();
       correctAnswers = rawAnswers.filter(answer => {
-        const normalized = normalizeAnswer(answer, gradingMode);
+        const normalized = normalizeAnswer(answer, gradingMode, rubric);
         if (seen.has(normalized)) return false;
         seen.add(normalized);
         return true;
@@ -139,7 +147,7 @@ export function parseQuiz(value: unknown): Quiz {
     const topic = q.topic === undefined ? undefined : text(q.topic, 200);
     const difficulty = q.difficulty === undefined ? undefined : text(q.difficulty, 20);
     if (difficulty && !['easy', 'medium', 'hard'].includes(difficulty)) throw new Error('Invalid question difficulty.');
-    return { subject, topic, difficulty: difficulty as Question['difficulty'], id: text(q.id, 120), type, prompt, choices, correctAnswers, ...(mode ? { answerMode: mode } : {}), explanation: text(q.explanation, 10000), scenarioId };
+    return { subject, topic, difficulty: difficulty as Question['difficulty'], id: text(q.id, 120), type, prompt, choices, correctAnswers, ...(rubric ? { rubric } : {}), ...(mode ? { answerMode: mode } : {}), explanation: text(q.explanation, 10000), scenarioId };
   });
   unique(questions.map(q => q.id));
   if (!Number.isInteger(data.durationSeconds) || Number(data.durationSeconds) < 30 || Number(data.durationSeconds) > 14400) throw new Error('Invalid quiz duration.');
@@ -148,10 +156,10 @@ export function parseQuiz(value: unknown): Quiz {
 export const readingPeriod = (description: string) => Math.min(600000, Math.max(15000, Math.ceil(description.trim().split(/\s+/).length / 180 * 60000)));
 export type ChoiceFeedback = 'correct-selected' | 'correct-unselected' | 'incorrect-selected' | 'neutral';
 
-export type QuestionGrade = {
-  status: 'correct' | 'incorrect' | 'needs-review' | 'unanswered';
+export type QuestionGrade = Evaluation & {
+  status: 'correct' | 'partial' | 'incorrect' | 'needs-review' | 'unanswered';
   expectedAnswer: string;
-  expectedLabel: 'Correct answer' | 'Correct answers';
+  expectedLabel: 'Correct answer' | 'Correct answers' | 'Example answer';
   response: string;
   choices: Record<string, ChoiceFeedback>;
 };
@@ -162,7 +170,7 @@ export function gradeQuestion(question: Question, answers: string[]): QuestionGr
   const expected = new Set(question.correctAnswers);
   const expectedAnswer = textAnswer ? question.correctAnswers[0] : question.choices
     .filter(choice => expected.has(choice.id)).map(choice => choice.text).join(', ');
-  const response = textAnswer ? answers[0]?.trim() : question.choices
+  const response = textAnswer ? answers[0] : question.choices
     .filter(choice => selected.has(choice.id)).map(choice => choice.text).join(', ');
   const choices: Record<string, ChoiceFeedback> = Object.fromEntries(question.choices.map(({ id }) => [
     id,
@@ -170,16 +178,18 @@ export function gradeQuestion(question: Question, answers: string[]): QuestionGr
       : selected.has(id) ? 'incorrect-selected' : 'neutral',
   ]));
   let status: QuestionGrade['status'] = 'incorrect';
-  if (!response && !answers.some(answer => answer.trim())) {
+  if (!answers.some(answer => answer.trim())) {
     status = 'unanswered';
   } else if (!textAnswer) {
     if (selected.size === expected.size && [...expected].every(id => selected.has(id))) status = 'correct';
   } else if (response) {
     const mode = answerMode(question);
-    const normalized = normalizeAnswer(response, mode);
-    const accepted = question.correctAnswers.map(answer => normalizeAnswer(answer, mode));
+    const normalized = normalizeAnswer(response, mode, question.rubric);
+    const accepted = question.correctAnswers.map(answer => normalizeAnswer(answer, mode, question.rubric));
     if (accepted.includes(normalized)) {
       status = 'correct';
+    } else if (mode === 'text') {
+      status = 'needs-review';
     } else if (mode === 'numeric') {
       const key = rationalKey(response);
       const expectedKeys = accepted.map(rationalKey);
@@ -192,7 +202,31 @@ export function gradeQuestion(question: Question, answers: string[]): QuestionGr
       else if (actual === undefined || expectedKeys.every(key => key === undefined)) status = 'needs-review';
     }
   }
-  return { status, expectedAnswer, expectedLabel: question.type === 'multiple-select' ? 'Correct answers' : 'Correct answer', response: response || 'Not answered', choices };
+  const maximum = maximumMarks(question.rubric);
+  const feedback = { correct: 'Your answer earns full marks.', incorrect: 'Check your answer against the explanation.',
+    'needs-review': 'Your answer needs review before marks can be confirmed.', unanswered: 'No answer was submitted.' };
+  return { status, expectedAnswer, expectedLabel: question.type === 'short-answer' ? 'Example answer' : question.type === 'multiple-select' ? 'Correct answers' : 'Correct answer',
+    response: response || 'Not answered', choices, isCorrect: status === 'correct', isPartiallyCorrect: false,
+    marksAwarded: status === 'correct' ? maximum : 0, maximumMarks: maximum, requiresReview: status === 'needs-review',
+    feedback: feedback[status], explanation: question.explanation, acceptedAnswer: expectedAnswer, confidence: status === 'needs-review' ? 0 : 1 };
+}
+
+export function needsSemanticEvaluation(question: Question, grade: QuestionGrade) {
+  if (!isTextQuestion(question.type) || grade.status === 'unanswered') return false;
+  return grade.requiresReview || question.type === 'short-answer'
+    || (grade.status === 'incorrect' && answerMode(question) === 'exact-math')
+    || (grade.status === 'incorrect' && !!question.rubric?.allowPartial);
+}
+
+export function reviewEvaluation(question: Question): Evaluation {
+  return { isCorrect: false, isPartiallyCorrect: false, marksAwarded: 0, maximumMarks: maximumMarks(question.rubric),
+    feedback: 'Your answer has been saved for review. Its marks are pending.', explanation: question.explanation,
+    acceptedAnswer: question.correctAnswers[0], confidence: 0, requiresReview: true };
+}
+
+export function applyEvaluation(grade: QuestionGrade, evaluation: Evaluation): QuestionGrade {
+  return { ...grade, ...evaluation, expectedAnswer: evaluation.acceptedAnswer,
+    status: evaluation.requiresReview ? 'needs-review' : evaluation.isCorrect ? 'correct' : evaluation.isPartiallyCorrect ? 'partial' : 'incorrect' };
 }
 
 export function isCorrect(question: Question, answers: string[]) {

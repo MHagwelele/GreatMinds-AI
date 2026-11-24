@@ -6,6 +6,7 @@ import { ScenarioOverlay } from '@/components/scenario-overlay';
 import { QuizResults, QuizReview } from '@/components/quiz-results';
 import { palette, useApp } from '@/state/app-state';
 import { answerFor, checkedGrade, createAttempt, currentScenario, reduceAttempt, remainingSeconds, type Attempt, type AttemptAction } from '@/logic/quiz-attempt';
+import { evaluateAnswer } from '@/services/quiz';
 import { isTextQuestion, type Quiz } from '@/types/quiz';
 
 export function QuizPlayer({ quiz, onExit }: { quiz: Quiz; onExit: () => void }) {
@@ -21,6 +22,19 @@ export function QuizPlayer({ quiz, onExit }: { quiz: Quiz; onExit: () => void })
   const selected = answerFor(answers, q.id);
   const grade = checkedGrade(checked, q.id);
   const submitted = !!grade;
+  const { checking, attempt } = state;
+  useEffect(() => {
+    if (!checking) return;
+    const controller = new AbortController();
+    let mounted = true;
+    const timeout = setTimeout(() => controller.abort(), 25000);
+    void evaluateAnswer(quiz.id, attempt, q, checking.answers, controller.signal).then(evaluation => {
+      clearTimeout(timeout);
+      if (mounted) dispatch({ type: 'evaluated', attempt, questionId: q.id, evaluation, now: Date.now() });
+    });
+    return () => { mounted = false; clearTimeout(timeout); controller.abort(); };
+  }, [quiz.id, attempt, checking, q]);
+  const partial = grade?.isPartiallyCorrect;
   const correct = grade?.status === 'correct';
   const needsReview = grade?.status === 'needs-review';
   usePreventRemove(phase === 'answering' && !leaving, ({ repeat }) => { pending.current = repeat; dispatch({ type: 'quit', now: Date.now() }); });
@@ -38,19 +52,19 @@ export function QuizPlayer({ quiz, onExit }: { quiz: Quiz; onExit: () => void })
     return () => handler.remove();
   }, [phase, onExit]);
   useEffect(() => {
-    if (overlay || quit || phase !== 'answering') return;
+    if (checking || overlay || quit || phase !== 'answering') return;
     const timer = setInterval(() => dispatch({ type: 'tick', now: Date.now() }), 200);
     return () => clearInterval(timer);
-  }, [overlay, quit, phase]);
+  }, [checking, overlay, quit, phase]);
 
   if (phase === 'review') return <QuizReview quiz={quiz} answers={answers} checked={checked} onBack={() => dispatch({ type: 'results', now: Date.now() })} />;
   if (phase === 'results') return <QuizResults quiz={quiz} answers={answers} checked={checked} timedOut={remaining === 0} onRetry={() => dispatch({ type: 'retry', now: Date.now() })} onNew={onExit} onReview={() => dispatch({ type: 'review', now: Date.now() })} />;
   function cancelQuit() { pending.current = null; dispatch({ type: 'cancel-quit', now: Date.now() }); }
   const successColor = dark ? '#81D995' : '#236B35';
   const errorColor = dark ? '#FFB4AB' : '#B3261E';
-  return <><ScreenContainer key={q.id} footer={<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}><View style={{ flex: 1, minWidth: 90 }}><Button secondary title="Quit" onPress={() => dispatch({ type: 'quit', now: Date.now() })} /></View><View style={{ flex: 2, minWidth: 150 }}><Button title={submitted ? index === quiz.questions.length - 1 ? 'See results' : 'Next' : 'Check Answer'} disabled={!selected.some(a => a.trim())} onPress={() => dispatch({ type: submitted ? 'next' : 'check', questionId: q.id, now: Date.now() })} /></View></View>}>
+  return <><ScreenContainer key={q.id} footer={<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}><View style={{ flex: 1, minWidth: 90 }}><Button secondary title="Quit" onPress={() => dispatch({ type: 'quit', now: Date.now() })} /></View><View style={{ flex: 2, minWidth: 150 }}><Button title={checking ? 'Checking answer...' : submitted ? index === quiz.questions.length - 1 ? 'See results' : 'Next' : 'Check Answer'} disabled={!!checking || !selected.some(a => a.trim())} onPress={() => dispatch({ type: submitted ? 'next' : 'check', questionId: q.id, now: Date.now() })} /></View></View>}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={index ? 'Previous question' : 'Back, quit quiz'} onPress={() => dispatch({ type: index ? 'previous' : 'quit', questionId: q.id, now: Date.now() })} style={{ minWidth: 44, minHeight: 44, justifyContent: 'center' }}><Label size={28}>‹</Label></Pressable>
+      <Pressable accessibilityRole="button" disabled={!!checking && index > 0} accessibilityLabel={index ? 'Previous question' : 'Back, quit quiz'} onPress={() => dispatch({ type: index ? 'previous' : 'quit', questionId: q.id, now: Date.now() })} style={{ minWidth: 44, minHeight: 44, justifyContent: 'center' }}><Label size={28}>‹</Label></Pressable>
       <View style={{ flex: 1 }}><Label bold size={17}>{quiz.title}</Label></View>
       <Label bold size={13}>{index + 1}/{quiz.questions.length}</Label>
     </View>
@@ -64,7 +78,7 @@ export function QuizPlayer({ quiz, onExit }: { quiz: Quiz; onExit: () => void })
     </View>
     <Label bold size={22}>{q.prompt}</Label>
     {q.type === 'multiple-select' && <Label muted>Select all that apply.</Label>}
-    {isTextQuestion(q.type) ? <TextField label="Your answer" value={selected[0] || ''} editable={!submitted} maxLength={2000} onChangeText={value => dispatch({ type: 'answer', questionId: q.id, answers: [value], now: Date.now() })} /> : q.choices.map((choice, i) => {
+    {isTextQuestion(q.type) ? <TextField label="Your answer" value={selected[0] || ''} editable={!submitted && !checking} maxLength={2000} onChangeText={value => dispatch({ type: 'answer', questionId: q.id, answers: [value], now: Date.now() })} /> : q.choices.map((choice, i) => {
       const chosen = selected.includes(choice.id);
       const feedback = grade?.choices[choice.id];
       const right = feedback === 'correct-selected' || feedback === 'correct-unselected';
@@ -78,14 +92,15 @@ export function QuizPlayer({ quiz, onExit }: { quiz: Quiz; onExit: () => void })
     })}
     {grade && <View accessibilityLiveRegion="polite" style={{
       padding: 18, borderRadius: 18, gap: 10, borderWidth: 1,
-      borderColor: correct ? successColor : needsReview ? colors.border : errorColor,
+      borderColor: correct ? successColor : partial ? palette.blue : needsReview ? colors.border : errorColor,
       backgroundColor: correct ? dark ? '#193C26' : '#E7F3E8'
-        : needsReview ? colors.card : dark ? '#482523' : '#FCEDEA',
+        : needsReview || partial ? colors.card : dark ? '#482523' : '#FCEDEA',
     }}>
-      <Label bold size={20}>{correct ? '✓ Correct!' : needsReview ? 'Needs review' : '× Incorrect — keep learning'}</Label>
-      {needsReview && <Label>We could not verify this expression. Compare it with the expected answer below.</Label>}
+      <Label bold size={20}>{correct ? '✓ Correct!' : partial ? 'Partially correct' : needsReview ? 'Needs review' : '× Incorrect — keep learning'}</Label>
+      {!needsReview && <Label>{grade.marksAwarded} / {grade.maximumMarks} marks</Label>}
+      <Label>{grade.feedback}</Label>
       <Label>{grade.expectedLabel}: {grade.expectedAnswer}</Label>
-      <Label bold size={13}>Explanation</Label><Label>{q.explanation}</Label>
+      <Label bold size={13}>Explanation</Label><Label>{grade.explanation}</Label>
     </View>}
     </ScreenContainer>
     {overlay && overlayScenario && <ScenarioOverlay key={`${overlay.scenarioId}-${overlay.introduction}`} scenario={overlayScenario} introduction={overlay.introduction} onClose={() => dispatch({ type: 'close-scenario', now: Date.now() })} />}

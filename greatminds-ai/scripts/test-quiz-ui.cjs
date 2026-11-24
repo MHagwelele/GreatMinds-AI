@@ -44,7 +44,7 @@ const results = load('src/components/quiz-results.tsx', {
 });
 const { QuizPlayer } = load('src/components/quiz-player.tsx', {
   '@/components/ui-kit': kit, '@/components/scenario-overlay': { ScenarioOverlay },
-  '@/components/quiz-results': results, '@/logic/quiz-attempt': attempt,
+  '@/services/quiz': {}, '@/components/quiz-results': results, '@/logic/quiz-attempt': attempt,
 });
 function nodes(element) {
   if (Array.isArray(element)) return element.flatMap(nodes);

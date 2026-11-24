@@ -70,7 +70,7 @@ test('offline client gets an actionable connection error', async () => {
   await assert.rejects(() => generate({ subject: 'Science', topic: 'Water', difficulty: 'medium', questionType: 'mixed', questionCount: 2, grade: '7', scenarioBased: true }, new AbortController().signal), /internet connection/);
 });
 test('provider service status codes become clear client messages', async () => {
-  for (const [status, message] of [[400, /settings/], [422, /valid quiz/], [429, /busy/], [503, /configured/], [504, /too long/]]) {
+  for (const [status, message] of [[400, /settings/], [422, /valid quiz/], [429, /busy/], [503, /temporarily unavailable/], [504, /too long/]]) {
     const generate = service('https://school.example/quiz', async () => ({ ok: false, status }));
     await assert.rejects(() => generate({}, new AbortController().signal), message);
   }
@@ -177,4 +177,30 @@ test('older mathematics questions with numerical keys still accept equivalent va
     subject: 'Mathematics', prompt: 'How much remains?' };
   assert.equal(gradeQuestion(q, ['0.5']).status, 'correct');
   assert.equal(gradeQuestion({ ...q, prompt: 'Write a fraction.' }, ['0.5']).status, 'incorrect');
+});
+
+test('recognized abbreviations earn full blank credit while case-sensitive symbols go to the evaluator', () => {
+  const { needsSemanticEvaluation } = require('../src/types/quiz.ts');
+  const blank = { ...question, choices: [], type: 'fill-in-the-blank', prompt: 'The ____ executes program instructions.',
+    correctAnswers: ['central processing unit', 'CPU'], rubric: { criteria: ['Identifies the processor.'], allowPartial: false, caseSensitive: false } };
+  const grade = gradeQuestion(blank, [' cpu ']);
+  assert.equal(grade.marksAwarded, 1);
+  assert.equal(needsSemanticEvaluation(blank, grade), false);
+  const symbol = { ...blank, prompt: 'Use the chemical symbol for cobalt: ____.', correctAnswers: ['Co'],
+    rubric: { ...blank.rubric, caseSensitive: true } };
+  assert.equal(needsSemanticEvaluation(symbol, gradeQuestion(symbol, ['CO'])), true);
+});
+
+test('grading contract rejects out-of-range marks, conflicting flags and partial credit outside the rubric', () => {
+  const { parseEvaluation } = require('../src/types/evaluation.ts');
+  const rubric = { criteria: ['First concept', 'Second concept'], allowPartial: true, caseSensitive: false };
+  const grade = { isCorrect: false, isPartiallyCorrect: true, marksAwarded: 1, maximumMarks: 2, feedback: 'One point.',
+    explanation: 'The second concept is missing.', acceptedAnswer: 'Both points', requiresReview: false, confidence: 0.95 };
+  assert.deepEqual(parseEvaluation(grade, rubric), grade);
+  for (const change of [{ marksAwarded: -1 }, { marksAwarded: 3 }, { marksAwarded: 0.5 }, { isCorrect: true },
+    { isPartiallyCorrect: false }, { maximumMarks: 10 }, { confidence: 0.1 }, { confidence: NaN }, { requiresReview: true },
+    { feedback: '' }, { explanation: [] }, { acceptedAnswer: null }]) {
+    assert.throws(() => parseEvaluation({ ...grade, ...change }, rubric));
+  }
+  assert.throws(() => parseEvaluation(grade, { ...rubric, allowPartial: false }));
 });

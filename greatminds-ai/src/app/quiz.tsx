@@ -1,11 +1,11 @@
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { QuizDropdown } from '@/components/quiz-dropdown';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Card, Header, Label, ScreenContainer, TextField } from '@/components/ui-kit';
 import { QuizPlayer } from '@/components/quiz-player';
-import { generateQuiz, QuizGenerationInput } from '@/services/quiz';
+import { generateQuiz, PrivateQuizSignIn, QuizGenerationInput } from '@/services/quiz';
 import { Quiz } from '@/types/quiz';
 import { quizPreview } from '@/data/quiz-preview';
 import { useApp } from '@/state/app-state';
@@ -31,6 +31,7 @@ export default function QuizScreen() {
   const effectiveTopic = customTopic.trim() || topic.trim();
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [loading, setLoading] = useState(false);
+  const [signInUrl, setSignInUrl] = useState<string | null>(null);
   const [error, setError] = useState('');
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => { controller.current?.abort(); controller.current = null; }, []);
@@ -43,13 +44,14 @@ export default function QuizScreen() {
   }
   async function start() {
     if (controller.current || !effectiveTopic) return;
-    setLoading(true); setError('');
+    setLoading(true); setError(''); setSignInUrl(null);
     const request = new AbortController(); controller.current = request;
     const timeout = setTimeout(() => request.abort(), 60000);
     try {
       const result = await generateQuiz({ subject, topic: effectiveTopic, grade: preferences.grade || preferences.level, level: preferences.level || undefined, pathway: preferences.pathway, competency, curriculum: competency ? 'Zambia CBC' : 'General practice', scenarioBased, difficulty, questionType, questionCount: Number(questionCount), ...(notes?.text.trim() ? { notes: notes.text } : {}) }, request.signal);
       if (!request.signal.aborted) setQuiz(result);
     } catch (error) {
+      if (controller.current === request && error instanceof PrivateQuizSignIn) setSignInUrl(error.browserUrl);
       if (controller.current === request) setError(request.signal.aborted ? 'Generation took too long. Please try again.' : error instanceof Error ? error.message : 'Could not generate quiz.');
     } finally {
       clearTimeout(timeout);
@@ -78,7 +80,9 @@ export default function QuizScreen() {
       <QuizOptions label="Question type" value={questionType} onChange={setQuestionType} disabled={loading} options={[{ value: 'mixed', label: 'Mixed' }, { value: 'multiple-choice', label: 'Multiple Choice' }, { value: 'multiple-select', label: 'Multiple select' }, { value: 'true-false', label: 'True/False' }, { value: 'short-answer', label: 'Short Answer' }, { value: 'fill-in-the-blank', label: 'Fill in the Blank' }]} />
       <QuizOptions label="Number of questions" value={questionCount} onChange={setQuestionCount} disabled={loading} options={['5', '10', '15', '20'].map(value => ({ value, label: value }))} />
     <Button title={loading ? 'Generating your quiz…' : 'Generate Quiz'} disabled={loading || !effectiveTopic} onPress={start} />
-    {error ? <Card><Label bold>Quiz unavailable</Label><Label>{error}</Label><Button secondary title="Retry generation" disabled={loading} onPress={start} /></Card> : null}
+    {error ? <Card><Label bold>Quiz unavailable</Label><Label>{error}</Label>{signInUrl ? <Button title="Open quiz in browser" onPress={() => {
+      void Linking.openURL(signInUrl).catch(() => setError('Could not open the browser. Open your private Codespace port 3001 and visit /quiz.'));
+    }} /> : <Button secondary title="Retry generation" disabled={loading} onPress={start} />}</Card> : null}
     {__DEV__ && <Button secondary title="Development preview (fixed Science sample)" disabled={loading} onPress={() => setQuiz(quizPreview(scenarioBased))} />}
           </ScrollView>
         </SafeAreaView>

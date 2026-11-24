@@ -1,4 +1,4 @@
-import { Pressable, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { Button, Card, Label, ScreenContainer } from './ui-kit';
 import { palette, useApp } from '@/state/app-state';
 import { attemptGrades, attemptResults, type Attempt } from '@/logic/quiz-attempt';
@@ -24,18 +24,19 @@ export function QuizResults({ quiz, answers, checked, timedOut, onRetry, onNew, 
   const result = attemptResults(quiz, answers, checked);
   return <ScreenContainer>
     <ResultsHeader title="Quiz Results" onBack={onNew} />
-    <ScoreRing percentage={result.percentage} />
-    <View style={{ alignItems: 'center', gap: 8 }}><Label bold size={28}>{result.percentage >= 80 ? 'Great work!' : 'Good effort!'}</Label><Label>You scored {result.correct} out of {result.total}.</Label>{timedOut && <Label muted>Time is up. Every question is included in your score.</Label>}</View>
+    {result.gradedMarks > 0 ? <ScoreRing percentage={result.percentage} /> : <Label bold size={28}>Score pending</Label>}
+    <View style={{ alignItems: 'center', gap: 8 }}><Label bold size={28}>{result.needsReview ? 'Provisional result' : result.percentage >= 80 ? 'Great work!' : 'Good effort!'}</Label><Label>{result.gradedMarks > 0 ? `You scored ${result.marksAwarded} out of ${result.gradedMarks}.` : 'Your score will be available after review.'}</Label>{timedOut && <Label muted>Time is up. Your answers have been saved.</Label>}</View>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       {[{ label: 'Correct', value: result.correct, symbol: '✓', color: '#26833E' }, { label: 'Wrong', value: result.wrong, symbol: '×', color: '#C4453D' }, { label: 'XP earned', value: result.xpEarned, symbol: '☆', color: palette.blue }].map(stat => <View key={stat.label} style={{ flex: 1, minWidth: 80, alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 16, backgroundColor: colors.card, paddingHorizontal: 8, paddingVertical: 14, gap: 4 }}><View accessible={false}><Label bold size={24}>{stat.symbol}</Label></View><Label size={12}>{stat.label}</Label><Label bold size={24}>{stat.value}</Label><View style={{ height: 3, width: 24, borderRadius: 2, backgroundColor: stat.color }} /></View>)}
     </View>
-    {result.needsReview > 0 && <Label muted>Needs review: {result.needsReview}. These answers are included in the total and currently earn zero points.</Label>}
+    {result.partial > 0 && <Label>Partially correct: {result.partial}</Label>}
+    {result.needsReview > 0 && <Label muted>Awaiting review: {result.needsReview}. The provisional score excludes {result.pendingMarks} pending marks.</Label>}
     <Label muted size={12}>XP rewards are not connected yet. This attempt and retries award no XP.</Label>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}><View style={{ flex: 1, minWidth: 130 }}><Button secondary title="Retry Quiz" onPress={onRetry} /></View><View style={{ flex: 1, minWidth: 130 }}><Button secondary title="New Quiz" onPress={onNew} /></View></View>
     <Button title="Review Answers" onPress={onReview} />
   </ScreenContainer>;
 }
-const reviewStatus = { correct: 'Correct', incorrect: 'Incorrect', 'needs-review': 'Needs review', unanswered: 'Not answered' };
+const reviewStatus = { partial: 'Partially correct', correct: 'Correct', incorrect: 'Incorrect', 'needs-review': 'Needs review', unanswered: 'Not answered' };
 export function QuizReview({ quiz, answers, checked, onBack }: {
   quiz: Quiz; answers: Attempt['answers']; checked: Attempt['checked']; onBack: () => void;
 }) {
@@ -49,9 +50,11 @@ export function QuizReview({ quiz, answers, checked, onBack }: {
         <Label bold>Question {index + 1} · {reviewStatus[grade.status]}</Label>
         <Label bold>{question.prompt}</Label>
         {scenario && <><Label muted size={13}>{scenario.title}</Label><Label size={13}>{scenario.description}</Label></>}
-        <Label>Your answer: {grade.response}</Label>
+        <Label>{grade.requiresReview ? 'Marks pending' : `${grade.marksAwarded} / ${grade.maximumMarks} marks`}</Label>
+        <Label>{grade.feedback}</Label>
+        <Label>Your answer: <Text>{grade.response}</Text></Label>
         <Label>{grade.expectedLabel}: {grade.expectedAnswer}</Label>
-        <Label bold size={13}>Explanation</Label><Label>{question.explanation}</Label>
+        <Label bold size={13}>Explanation</Label><Label>{grade.explanation}</Label>
       </Card>;
     })}
   </ScreenContainer>;

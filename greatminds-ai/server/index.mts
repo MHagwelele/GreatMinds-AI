@@ -1,7 +1,14 @@
 import { createQuizServer } from './http.mts';
+import { fileURLToPath } from 'node:url';
+import { quizWeb } from './quiz-web.mts';
+
 const port = Number(process.env.QUIZ_SERVER_PORT || 3001);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid QUIZ_SERVER_PORT.');
-const server = createQuizServer({ apiKey: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL, webOrigin: process.env.QUIZ_WEB_ORIGIN });
+const web = quizWeb(fileURLToPath(new URL('../dist/quiz-web/', import.meta.url)));
+const previewOrigin = web && process.env.CODESPACE_NAME && process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN
+  ? `https://${process.env.CODESPACE_NAME}-${port}.${process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}`
+  : undefined;
+const server = createQuizServer({ web, previewOrigin, apiKey: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL, webOrigin: process.env.QUIZ_WEB_ORIGIN });
 server.requestTimeout = 65000;
 server.headersTimeout = 15000;
 server.listen(port, '127.0.0.1', () => {

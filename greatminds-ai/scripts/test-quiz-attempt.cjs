@@ -198,3 +198,47 @@ test('late press from the previous question cannot select or submit the next ans
   const late = event(quiz, state, 'answer', 21, { questionId: 'q1', answers: ['a'] });
   assert.strictEqual(late, state);
 });
+
+test('semantic submission freezes input and clock, survives scenario rereading and scores the exact saved grade', () => {
+  const quiz = fixture();
+  const rubric = { criteria: ['Lists the change.', 'Explains its cause.'], allowPartial: true, caseSensitive: false };
+  const q = { ...quiz.questions[0], type: 'short-answer', choices: [], correctAnswers: ['A full explanation'], rubric };
+  quiz.questions = [q, { ...q, id: 'second', scenarioId: 's2' }];
+  const original = '  My own explanation.  ';
+  let state = event(quiz, createAttempt(quiz, 0), 'close-scenario', 400);
+  state = answered(quiz, state, 1400, [original]);
+  const submission = state.checking;
+  assert.ok(submission);
+  for (const type of ['tick', 'check', 'next', 'previous', 'answer', 'open-scenario', 'close-scenario']) {
+    state = event(quiz, state, type, 10000, { answers: ['replacement'] });
+    assert.strictEqual(state.checking, submission);
+    assert.equal(state.index, 0);
+    assert.equal(state.elapsedMs, 1000);
+    assert.equal(state.answers.q1[0], original);
+  }
+  const evaluation = { ...model.reviewEvaluation(q), marksAwarded: 1, isPartiallyCorrect: true,
+    requiresReview: false, confidence: 0.9, feedback: 'You described the change. Explain its cause.', explanation: 'Here is the cause.' };
+  const evaluated = { questionId: q.id, attempt: 1, evaluation };
+  state = event(quiz, state, 'evaluated', 10000, evaluated);
+  const saved = state.checked.q1;
+  assert.equal(saved.response, original);
+  assert.equal(saved.status, 'partial');
+  assert.strictEqual(event(quiz, state, 'evaluated', 10001, evaluated), state);
+  state = event(quiz, state, 'next', 11000);
+  assert.equal(state.overlay.scenarioId, 's2');
+  state = event(quiz, state, 'close-scenario', 12000);
+  state = event(quiz, state, 'answer', 13000, { answers: ['An unfinished answer'] });
+  state = event(quiz, state, 'tick', 80000);
+  assert.equal(state.checking.questionId, 'second');
+  state = event(quiz, state, 'evaluated', 85000, { questionId: 'second', attempt: 1, evaluation: model.reviewEvaluation(q) });
+  assert.equal(state.phase, 'results');
+  const score = attemptResults(quiz, state.answers, state.checked);
+  assert.deepEqual([score.correct, score.wrong, score.partial, score.needsReview], [0, 0, 1, 1]);
+  assert.deepEqual([score.marksAwarded, score.gradedMarks, score.pendingMarks, score.maximumMarks, score.percentage], [1, 2, 2, 4, 50]);
+  const review = attemptGrades(quiz, state.answers, state.checked);
+  assert.strictEqual(review[0], saved);
+  assert.equal(review[0].explanation, evaluation.explanation);
+  state = event(quiz, state, 'retry', 86000);
+  assert.equal(state.attempt, 2);
+  assert.strictEqual(event(quiz, state, 'evaluated', 87000, evaluated), state);
+});

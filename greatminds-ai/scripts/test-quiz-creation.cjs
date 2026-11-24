@@ -126,3 +126,44 @@ test('notes reject missing and unsupported files before upload', async () => {
     await assert.rejects(service.extractNotes({ ...file, ...invalid }, new AbortController().signal), /without notes/);
   }
 });
+
+test('private Codespace challenges offer the quiz on its authenticated browser origin', async () => {
+  const endpoint = 'https://my-space-3001.app.github.dev/quiz';
+  for (const response of [{ ok: false, status: 401 }, { ok: true, redirected: true }]) {
+    const service = load('src/services/quiz.ts', { require: () => ({ validateGeneratedQuiz }),
+      process: { env: { EXPO_PUBLIC_QUIZ_API_URL: endpoint } }, fetch: async () => response });
+    await assert.rejects(service.generateQuiz(settings, new AbortController().signal),
+      error => error instanceof service.PrivateQuizSignIn && error.browserUrl === endpoint);
+  }
+});
+
+test('signed-in web preview posts to its own /quiz using the normal validation path', async () => {
+  const service = load('src/services/quiz.ts', { require: () => ({ validateGeneratedQuiz }),
+    window: { location: { origin: 'https://my-space-3001.app.github.dev' } },
+    process: { env: { EXPO_PUBLIC_QUIZ_API_URL: '/quiz' } }, fetch: async (url, init) => {
+      assert.equal(url, '/quiz');
+      assert.equal(init.method, 'POST');
+      return { ok: true, text: async () => JSON.stringify(fixture) };
+    } });
+  assert.equal((await service.generateQuiz(settings, new AbortController().signal)).questions.length, 5);
+});
+
+test('USB development accepts only the local quiz port and release builds still require HTTPS', async () => {
+  const loopback = 'http://127.0.0.1:3001/quiz';
+  const service = (endpoint, dev) => load('src/services/quiz.ts', { require: () => ({ validateGeneratedQuiz }),
+    __DEV__: dev, process: { env: { EXPO_PUBLIC_QUIZ_API_URL: endpoint } },
+    fetch: async () => ({ ok: true, text: async () => JSON.stringify(fixture) }) });
+  const generate = (endpoint, dev) => service(endpoint, dev).generateQuiz(settings, new AbortController().signal);
+  assert.equal((await generate(loopback, true)).questions.length, 5);
+  await assert.rejects(generate(loopback, false), /HTTPS/);
+  await assert.rejects(generate('http://192.168.1.1:3001/quiz', true), /HTTPS/);
+});
+
+test('Android displays the distinct server diagnosis for generation failures', async () => {
+  for (const [status, code, message] of [[503, 'provider_unconfigured', 'Set the server Gemini API key.'], [503, 'provider_overloaded', 'Gemini is experiencing high demand.'],
+    [503, 'provider_network', 'Check the server internet connection.'], [503, 'provider_access', 'Check the server credentials.'],
+    [502, 'provider_request', 'Gemini rejected the quiz request format.']]) {
+    const service = quizService(async () => ({ ok: false, status, headers: { get: () => 'application/json' }, json: async () => ({ code, error: message }) }));
+    await assert.rejects(service.generateQuiz(settings, new AbortController().signal), e => e.message === message);
+  }
+});

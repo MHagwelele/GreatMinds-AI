@@ -1,9 +1,15 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { GoogleGenAI, ApiError as GeminiApiError, type GenerateContentParameters } from '@google/genai';
-import { validateGeneratedQuiz, type QuizGenerationInput } from '../src/types/quiz.ts';
+import { isTextQuestion, validateGeneratedQuiz, type QuizGenerationInput } from '../src/types/quiz.ts';
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
+  code?: 'provider_unconfigured' | 'provider_overloaded' | 'provider_access' | 'provider_network' | 'provider_request';
+  constructor(status: number, message: string, code?: ApiError['code']) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
 }
 export type ProviderConfig = { apiKey?: string; model?: string; fetchImpl?: typeof fetch; timeoutMs?: number };
 const questionTypes = ['multiple-choice', 'multiple-select', 'true-false', 'short-answer', 'fill-in-the-blank'];
@@ -24,12 +30,18 @@ export function quizSchema(input: QuizGenerationInput) {
       choices: { type: 'array', items: object({ id: string, text: string }) },
       correctAnswers: { type: 'array', minItems: 1, ...(singleAnswer ? { maxItems: 1 } : {}), items: string }, explanation: string,
       answerMode: choicesOnly ? { type: 'null' } : { type: ['string', 'null'], enum: ['text', 'numeric', 'polynomial', 'exact-math', null] },
+      rubric: choicesOnly ? { type: 'null' } : { ...object({
+        criteria: { type: 'array', minItems: 1, maxItems: 8, items: string },
+        allowPartial: { type: 'boolean' }, caseSensitive: { type: 'boolean' },
+      }), type: ['object', 'null'] },
       scenarioId: { type: ['string', 'null'] },
     }) },
   });
 }
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const FALLBACK_GEMINI_MODEL = 'gemini-3.5-flash';
+const MAX_GENERATION_CALLS = 3;
 const PROVIDER_TIMEOUT_MS = 45000;
 
 export function providerRequest(input: QuizGenerationInput, model: string): GenerateContentParameters {
@@ -48,6 +60,7 @@ True-false: exactly two choices with IDs 'true' and 'false', labels 'True' and '
 Short-answer: no choices; correctAnswers contains short accepted text answers, including reasonable spelling variants.
 Fill-in-the-blank: exactly one ____ in the question, no choices, accepted missing words in correctAnswers.
 Put the canonical display answer first for short-answer and fill-in-the-blank. Include only distinct accepted alternatives after it; omit variants that differ only in case or whitespace.
+Write a question-specific rubric for each text response, including blanks. Each criterion is one mark and describes a distinct observable concept or step. A simple naming or blank question has one criterion. Use independent criteria and allowPartial true only when the task can earn separate marks. State any essential distinctions, contradictory claims or required scenario evidence. A reference or alias must satisfy ALL criteria. Use caseSensitive true whenever case carries meaning (e.g. formulas, symbols or units). For choice questions rubric is null.
 Set answerMode to null for choice questions and text for ordinary words or phrases. Use polynomial only when any equivalent integer polynomial in single-letter variables is acceptable.
 Use numeric for numerical values accepting equivalent fractions, percentages or decimals. If a numerical estimate permits a range, end the prompt with "Use an absolute tolerance of N." and replace N with the permitted difference. Use exact-math for other math and questions requiring a particular form, factorization, expansion, rounding, units or notation. Include only alternatives that meet the stated requirement.
 Mixed: vary supported question types when count allows.
@@ -72,34 +85,65 @@ All explanations must be educational, nonempty and concise. Output only the stru
   };
 }
 
+export function geminiClient(config: ProviderConfig, timeoutMs: number) {
+  // Bound and validate the raw JSON before SDK deserialization, preserving safe 422 errors.
+  const checkedFetch: typeof fetch = async (url, options) => {
+    const response = await (config.fetchImpl || fetch)(url, options);
+    if (!response.ok) return response;
+    const raw = await response.text();
+    if (raw.length > 1000000) throw new ApiError(422, 'The AI response was too large. Try fewer questions.');
+    let value: unknown;
+    try { value = JSON.parse(raw); } catch { throw new ApiError(422, 'The AI returned invalid data. Please try again.'); }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ApiError(422, 'The AI returned invalid data. Please try again.');
+    return new Response(raw, { status: response.status, headers: response.headers });
+  };
+  return new GoogleGenAI({
+    apiKey: config.apiKey?.trim(), vertexai: false,
+    httpOptions: { timeout: timeoutMs, retryOptions: { attempts: 1 }, fetch: checkedFetch },
+  });
+}
+
 export async function generateFromAI(input: QuizGenerationInput, config: ProviderConfig, signal?: AbortSignal) {
-  if (!config.apiKey?.trim()) throw new ApiError(503, 'AI generation is not configured on the server.');
+  if (!config.apiKey?.trim()) throw new ApiError(503, 'AI generation is not configured on the server. Set the server Gemini API key.', 'provider_unconfigured');
   const timeoutMs = config.timeoutMs ?? PROVIDER_TIMEOUT_MS;
+  const expires = performance.now() + timeoutMs;
   const timeout = AbortSignal.timeout(timeoutMs);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   try {
     combined.throwIfAborted();
-    // Bound and validate the raw JSON before SDK deserialization, preserving safe 422 errors.
-    const checkedFetch: typeof fetch = async (url, options) => {
-      const response = await (config.fetchImpl || fetch)(url, options);
-      if (!response.ok) return response;
-      const raw = await response.text();
-      if (raw.length > 1000000) throw new ApiError(422, 'The AI response was too large. Try fewer questions.');
-      let value: unknown;
-      try { value = JSON.parse(raw); } catch { throw new ApiError(422, 'The AI returned invalid data. Please try again.'); }
-      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ApiError(422, 'The AI returned invalid data. Please try again.');
-      return new Response(raw, { status: response.status, headers: response.headers });
-    };
-    const ai = new GoogleGenAI({
-      apiKey: config.apiKey.trim(), vertexai: false,
-      httpOptions: { timeout: timeoutMs, retryOptions: { attempts: 1 }, fetch: checkedFetch },
-    });
-    const request = providerRequest(input, config.model?.trim() || DEFAULT_GEMINI_MODEL);
-    // Retry only a completed candidate that fails the quiz contract. Both attempts share one deadline.
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const ai = geminiClient(config, timeoutMs);
+    const primary = config.model?.trim() || DEFAULT_GEMINI_MODEL;
+    const request = providerRequest(input, primary);
+    const fallback = primary === DEFAULT_GEMINI_MODEL ? FALLBACK_GEMINI_MODEL : undefined;
+    let overloads = 0;
+    let correctionSent = false;
+    // All provider calls, including one possible schema correction, share the Android-facing deadline.
+    for (let call = 1; call <= MAX_GENERATION_CALLS; call++) {
       combined.throwIfAborted();
-      const response = await ai.models.generateContent({ ...request, config: { ...request.config, abortSignal: combined } });
+      let primaryRetryLimit: AbortSignal | undefined;
+      if (fallback && overloads) {
+        const remaining = expires - performance.now();
+        // After a slow 503, spend the remaining time on Flash. A fast 503 leaves time for a Lite retry.
+        if (overloads >= 2 || call === MAX_GENERATION_CALLS || remaining < Math.max(timeoutMs * 2 / 3, timeoutMs - 6000)) request.model = fallback;
+        else primaryRetryLimit = AbortSignal.timeout(Math.max(1, Math.min(5000, Math.floor(remaining - timeoutMs / 2))));
+      }
+      const attemptSignal = primaryRetryLimit ? AbortSignal.any([combined, primaryRetryLimit]) : combined;
+      let response;
+      try {
+        response = await ai.models.generateContent({ ...request, config: { ...request.config, abortSignal: attemptSignal } });
+      } catch (error) {
+        combined.throwIfAborted();
+        if (primaryRetryLimit?.aborted) continue;
+        if (!(error instanceof GeminiApiError) || error.status !== 503 || call === MAX_GENERATION_CALLS || request.model === fallback) throw error;
+        // A custom primary has no fallback. Only retry a fast overload, once.
+        if (!fallback && (overloads > 0 || expires - performance.now() < timeoutMs - 6000)) throw error;
+        overloads++;
+        const baseMs = 400 * 2 ** (overloads - 1);
+        await delay(baseMs * (1 + Math.random()), undefined, { signal: combined });
+        continue;
+      }
       combined.throwIfAborted();
+      overloads = 0;
       if (!response || response.promptFeedback?.blockReason && response.promptFeedback.blockReason !== 'BLOCKED_REASON_UNSPECIFIED') {
         throw new ApiError(422, 'The AI could not generate this quiz. Try another topic or remove unrelated notes.');
       }
@@ -113,9 +157,14 @@ export async function generateFromAI(input: QuizGenerationInput, config: Provide
       // Read only answer text; exclude thinking and never log the provider response or learner notes.
       const output = parts.filter(part => !part.thought).map(part => part.text || '').join('');
       if (output.length > 1000000) throw new ApiError(422, 'The AI response was too large. Try fewer questions.');
-      try { return validateGeneratedQuiz(JSON.parse(output), input); }
-      catch (error) {
+      try {
+        const quiz = validateGeneratedQuiz(JSON.parse(output), input);
+        if (quiz.questions.some(q => isTextQuestion(q.type) && !q.rubric)) throw new Error('Supply a marking rubric for every text question.');
+        return quiz;
+      } catch (error) {
         // Validator errors are fixed descriptions. JSON syntax errors may quote learner content.
+        if (correctionSent || call === MAX_GENERATION_CALLS || request.model === fallback) break;
+        correctionSent = true;
         const reason = error instanceof SyntaxError ? 'Invalid JSON.' : error instanceof Error ? error.message : 'Invalid quiz.';
         request.contents = JSON.stringify({ ...input, correction: reason });
       }
@@ -127,11 +176,15 @@ export async function generateFromAI(input: QuizGenerationInput, config: Provide
       throw new ApiError(504, 'AI generation timed out. Try fewer questions.');
     }
     if (error instanceof GeminiApiError) {
-      if ([401, 403].includes(error.status)) throw new ApiError(503, 'The AI provider rejected server access. Ask the app administrator to check the server credentials and model permissions.');
-      if (error.status === 404) throw new ApiError(503, 'The configured AI model is unavailable. Ask the app administrator to check the server model setting.');
+      if (error.status === 503) throw new ApiError(503, 'Gemini is experiencing high demand. Please try again shortly.', 'provider_overloaded');
+      if ([401, 403].includes(error.status) || (error.status === 400 && /"reason"\s*:\s*"API_KEY_INVALID"/.test(error.message))) {
+        throw new ApiError(503, 'The AI provider rejected server access. Ask the app administrator to check the server credentials and model permissions.', 'provider_access');
+      }
+      if (error.status === 400) throw new ApiError(502, 'Gemini rejected the quiz request format. Ask the app administrator to check the model configuration.', 'provider_request');
+      if (error.status === 404) throw new ApiError(503, 'The configured AI model is unavailable. Ask the app administrator to check the server model setting.', 'provider_access');
       if (error.status === 429) throw new ApiError(429, 'AI generation is busy. Wait a minute and try again.');
       throw new ApiError(503, 'The AI provider is unavailable. Check server configuration or try again later.');
     }
-    throw new ApiError(503, 'Could not reach the AI provider. Check the server internet connection.');
+    throw new ApiError(503, 'Could not reach the AI provider. Check the server internet connection.', 'provider_network');
   }
 }
