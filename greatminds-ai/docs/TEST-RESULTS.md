@@ -33,10 +33,27 @@ The hosted quiz travelled through the authenticated Node routes and real Supabas
 
 ### Remaining acceptance
 
-- **Live generation and grading.** Check the configured key’s project in Google AI Studio. Verify the free tier, billing disabled and a free allocation for the configured models. Then run the command below in the app directory. It issues one additional authenticated short-answer quiz using Gemini, submits an unrelated answer, requires a confirmed zero-mark semantic grade, and checks the stored answers, grade, history and summary. The backend’s bounded retries apply. [Gemini billing](https://ai.google.dev/gemini-api/docs/billing)
+- **Live generation and grading.** Check the configured key’s project in Google AI Studio. Verify the free tier, billing disabled and a free allocation for the configured models. Then run the command below in the app directory. It issues one additional authenticated short-answer quiz using Gemini, submits an unrelated answer to each of five distinct questions, requires five confirmed zero-mark semantic grades, finishes the attempt, and checks all five stored answers and grades, the restored quiz and learning summary. The backend’s bounded retries apply. [Gemini billing](https://ai.google.dev/gemini-api/docs/billing)
 - **Email delivery and Google.** Use an authorized inbox to verify the hosted templates and delivery. Google was disabled during the hosted run. Follow the owner steps in the Android guide.
 - **Physical device.** Collect the device and Expo Go versions, sanitized logcat error, and phone-to-Metro and phone-to-API results. Check the development APK over USB, sign-in, restore after force-close and reinstall, themes, keyboard and navigation. Browser viewports and local bundle downloads do not establish physical acceptance.
 
 ```sh
 GM_TEST_LIVE_GEMINI=confirmed-free-tier npm run test:phase3:hosted
 ```
+
+## Railway and EAS readiness follow-up
+
+| Check | Actual result |
+|---|---|
+| GitHub commit status and deployment record for `5492e3e` | Railway reported failure for the intended service. GitHub exposed the dashboard link and generic failure status. The first failing Railpack command is unknown. |
+| Root lockfile install plan | `npm ci --ignore-scripts --dry-run --offline --no-audit --no-fund` accepted the manifests in an isolated directory and planned 838 packages. This is a local resolution check. |
+| `docker build -t greatminds-quiz:phase3-verify .` | Built successfully. Node 24.24.0, UID 1000, backend-only `npm ci` installed 61 packages. Image inspection confirmed the two private dotenv paths, Expo, app assets, integration test and dist directory were absent. |
+| Local Docker smoke with runtime variables, a read-only filesystem, 1 CPU and 256 MiB | A published port reached `/health` (200), returned five curriculum levels, denied an unsigned quiz (401), and rejected a text/plain quiz request (415). Docker reported 107.3 MiB at one sample. |
+| `npm audit --prefix server/runtime --omit=dev --json` | Zero reported runtime vulnerabilities for the isolated backend lockfile at the time of the check. |
+| `GM_TEST_LIVE_GEMINI=off npm run test:phase3:hosted` | Passed in 21.5 seconds. The shared fixture/live workflow successfully issued five short-answer questions, submitted five nonempty unrelated answers, checked each confirmed zero score, completed the attempt and verified every answer and grade after reopening. The unsupported size separately returned HTTP 400 with the safe quiz-length message. Supabase was live. Gemini was simulated. |
+| `GM_TEST_HTTP=memory npm run test:quiz` and `GM_TEST_HTTP=memory npm run test:phase3` | 83 quiz cases and 21 Phase 3 cases passed, including request validation, rate limits, semantic grading and the preview configuration regression. |
+| `npm run typecheck` and `npm run lint` | Application and server TypeScript checks passed. Expo lint passed. |
+| EAS project and preview inventory | Remote UUID matched the checked-in UUID. Preview lists the public Supabase URL and publishable key. The quiz API URL is missing. |
+| Mobile packaging | Both Android and iOS exports passed locally. Cloud compilation, signing and physical installation remain open. |
+
+Only the five-question fixture route has been run in this follow-up. The confirmed-free-tier command above uses the same assertions with real Gemini. The deployed HTTPS service needs separate external verification. See the [Railway guide](RAILWAY-DEPLOYMENT-GUIDE.md) and [EAS preview guide](EAS-PREVIEW-BUILD-GUIDE.md).

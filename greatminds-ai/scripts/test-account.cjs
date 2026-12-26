@@ -245,3 +245,28 @@ test('email readiness is independent of the optional Google provider and rejects
   enabled = false;
   assert.match((await checkAuth(fixtureConfig, mock)).join(' '), /Enable email authentication/);
 });
+
+test('preview builds require the linked project, HTTPS quiz endpoint and hosted public Supabase settings', (t) => {
+  const { expo } = require('../app.json');
+  const resolve = () => require('../app.config.js')({config:expo});
+  const original = process.env;
+  process.env = { ...original, EAS_BUILD_PROFILE:'preview', EAS_PROJECT_ID:expo.extra.eas.projectId,
+    EXPO_PUBLIC_SUPABASE_URL:'https://accounts.example.test', EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture',
+    EXPO_PUBLIC_QUIZ_API_URL:'https://api.example.test/quiz' };
+  t.after(() => { process.env = original; });
+  const app = resolve();
+  assert.equal(app.android.package, 'com.greatmindsai.app');
+  assert.equal(app.ios.bundleIdentifier, 'com.greatmindsai.app');
+  assert.equal(app.extra.eas.projectId, '3911d341-62da-4f72-b33d-2bbeba7c7521');
+  assert.equal(app.scheme, 'greatmindsai');
+  for (const invalid of ['', 'http://localhost:3001/quiz', 'https://example.test/health', 'https://example.test/quiz?key=x']) {
+    process.env.EXPO_PUBLIC_QUIZ_API_URL=invalid;
+    assert.throws(resolve,/deployed HTTPS/);
+  }
+  process.env.EXPO_PUBLIC_QUIZ_API_URL='https://api.example.test/quiz';
+  process.env.EAS_PROJECT_ID='different-project';
+  assert.throws(resolve,/linked GreatMinds/);
+  process.env.EAS_PROJECT_ID=expo.extra.eas.projectId;
+  process.env.EXPO_PUBLIC_SUPABASE_URL='http://127.0.0.1:54321';
+  assert.throws(resolve,/HTTPS Supabase/);
+});

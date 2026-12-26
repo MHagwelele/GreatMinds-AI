@@ -9,6 +9,22 @@ import { testTransport } from './test-transport.mts';
 
 const hosted = process.env.GM_SUPABASE_TARGET === 'linked-development';
 
+// Only known public messages may enter test logs. Auth and database errors can echo submitted data.
+const publicErrors = new Set([
+  'Choose a supported quiz length.', 'Select an available subject offering.',
+  'Complete your learning profile first.', 'Attempt unavailable.', 'Invalid attempt request.',
+  'Could not synchronize this attempt. Reopen it from quiz history and retry.',
+  'The quiz service is busy. Try again later.', 'Invalid login credentials', 'Email not confirmed',
+  'provider_unconfigured', 'provider_overloaded', 'provider_access', 'provider_network', 'provider_request',
+]);
+
+async function checkStatus(response: Response, label: string, expected?: number) {
+  if (expected === undefined ? response.ok : response.status === expected) return;
+  const payload = await response.json().catch(() => null);
+  const detail = [payload?.error, payload?.message, payload?.msg, payload?.code].find(value => publicErrors.has(value));
+  assert.fail(`${label} returned HTTP ${response.status} (expected ${expected ?? '2xx'}). ${detail ?? 'Unrecognized error detail withheld.'}`);
+}
+
 function testProject() {
   if (hosted) {
     const ref = readFileSync('supabase/.temp/project-ref', 'utf8').trim();
@@ -38,7 +54,7 @@ test('real ' + (hosted ? 'hosted' : 'local') + ' Auth and PostgREST restore an i
     const response = await fetch(new URL(path, origin), { method, redirect: 'error', signal:AbortSignal.timeout(15000),
       headers: { apikey: publishableKey, 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
       body: body && JSON.stringify(body) });
-    assert.ok(response.ok, path + ' returned ' + response.status);
+    await checkStatus(response, method + ' ' + path.split('?')[0]);
     const raw = await response.text();
     return raw && JSON.parse(raw);
   }
@@ -52,13 +68,13 @@ test('real ' + (hosted ? 'hosted' : 'local') + ' Auth and PostgREST restore an i
       method:'POST', headers:adminHeaders, redirect:'error', signal:AbortSignal.timeout(15000),
       body:JSON.stringify({type:'signup', ...login, data}),
     });
-    assert.ok(created.ok, 'Test signup link returned HTTP ' + created.status);
+    await checkStatus(created, 'Generate test signup link');
     const user = await created.json();
     assert.ok(user.email === login.email && /^[0-9a-f-]{36}$/i.test(user.id), 'Unexpected test identity');
     const ownUrl = new URL('/auth/v1/admin/users/' + user.id, origin);
     t.after(async () => {
       const removed = await fetch(ownUrl, {method:'DELETE',headers:adminHeaders,redirect:'error',signal:AbortSignal.timeout(15000)});
-      assert.ok(removed.ok, 'Test account cleanup returned HTTP ' + removed.status);
+      await checkStatus(removed, 'Remove disposable test account');
     });
     return api('/auth/v1/verify', undefined, {type:'signup',email:login.email,token:user.email_otp});
   }
@@ -90,7 +106,7 @@ test('real ' + (hosted ? 'hosted' : 'local') + ' Auth and PostgREST restore an i
   async function quiz(path: string, bearer: string, body: object, expected = 200) {
     const result = await server.fetch(server.origin+'/quiz'+path, { method:'POST',
       headers:{ Authorization:'Bearer '+bearer,'Content-Type':'application/json' }, body:JSON.stringify(body) });
-    assert.equal(result.status, expected, 'Quiz route '+path);
+    await checkStatus(result, 'POST /quiz' + path, expected);
     return result.json();
   }
   const filters = { subject:'Mathematics',topic:'Counting',questionType:'multiple-choice',questionCount:5,offeringId:offering.offering_id };
@@ -126,7 +142,7 @@ test('real ' + (hosted ? 'hosted' : 'local') + ' Auth and PostgREST restore an i
     headers: adminHeaders, signal:AbortSignal.timeout(15000),
     body: JSON.stringify({ type:'recovery', email:login.email }),
   });
-  assert.equal(recovery.status,200);
+  await checkStatus(recovery, 'Generate test recovery link', 200);
   const { email_otp } = await recovery.json();
   assert.ok(email_otp);
   const verified = await api('/auth/v1/verify',undefined,{ type:'recovery',email:login.email,token:email_otp });
@@ -136,35 +152,54 @@ test('real ' + (hosted ? 'hosted' : 'local') + ' Auth and PostgREST restore an i
   assert.equal(afterReset.user.id,learner.user.id);
   assert.equal((await rest('rpc/learning_summary',afterReset.access_token,{})).xp,35);
 
-  if (hosted && process.env.GM_TEST_LIVE_GEMINI === 'confirmed-free-tier') {
-    assert.ok(process.env.GEMINI_API_KEY?.trim(), 'The live test requires the configured server Gemini key.');
-    await server.close();
-    server = await testTransport(createQuizServer({
-      foundation: config.foundation,
-      apiKey: process.env.GEMINI_API_KEY,
-      model: process.env.GEMINI_MODEL,
-      fallbackModel: process.env.GEMINI_FALLBACK_MODEL,
-    }));
-    const liveToken = afterReset.access_token;
-    const generated = await quiz('', liveToken, { ...filters, topic: 'Explaining equivalent fractions',
-      questionType: 'short-answer', questionCount: 1 });
-    assert.equal(generated.quiz.questions.length, 1);
-    const [question] = generated.quiz.questions;
+  const live = hosted && process.env.GM_TEST_LIVE_GEMINI === 'confirmed-free-tier';
+  if (live) assert.ok(process.env.GEMINI_API_KEY?.trim(), 'The live test requires the configured server Gemini key.');
+  const topic = 'Explaining equivalent fractions';
+  const questionCount = 5;
+  const shortAnswerTransport: typeof fetch = async (_, options) => {
+    const request = JSON.parse(String(options?.body));
+    const input = JSON.parse(request.contents[0].parts[0].text);
+    if (input.question) return providerEnvelope({ evidence: [null], feedback: 'The answer is unrelated.',
+      explanation: 'Multiplying both terms by the same factor preserves the fraction.', confidence: 1, requiresReview: false });
+    return providerEnvelope({ ...fixture, questions: fixture.questions.map((q, i) => ({
+      ...q, type: 'short-answer', topic, choices: [], answerMode: 'text',
+      prompt: `Explain why 1/2 equals ${i + 2}/${2 * (i + 2)}.`,
+      correctAnswers: ['Both numerator and denominator are multiplied by the same factor.'],
+      explanation: 'Multiplying by a fraction equal to one preserves the value.',
+      rubric: { criteria: ['Explains the common factor.'], allowPartial: false, caseSensitive: false },
+    })) });
+  };
+  await server.close();
+  server = await testTransport(createQuizServer({ foundation: config.foundation,
+    ...(live ? { apiKey: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL, fallbackModel: process.env.GEMINI_FALLBACK_MODEL }
+      : { apiKey: 'fixture', fetchImpl: shortAnswerTransport }) }));
+  const restoredToken = afterReset.access_token;
+  const request = { ...filters, topic, questionType: 'short-answer', questionCount };
+  if (!live) await assert.rejects(quiz('', restoredToken, { ...request, questionCount: 1 }),
+    /POST \/quiz returned HTTP 400 .*Choose a supported quiz length\./);
+  const generated = await quiz('', restoredToken, request);
+  assert.equal(generated.quiz.questions.length, questionCount);
+  const attempt = { attemptId: generated.attemptId };
+  const answers = ['I prefer to wear a green hat.'];
+  const grades = new Map();
+  for (const question of generated.quiz.questions) {
     assert.equal(question.type, 'short-answer');
-    const liveKeys = { attemptId: generated.attemptId };
-    const answers = ['I prefer to wear a green hat.'];
-    const grade = await quiz('/answer', liveToken, { ...liveKeys, questionId: question.id, answers });
+    const grade = await quiz('/answer', restoredToken, { ...attempt, questionId: question.id, answers });
     assert.equal(grade.requiresReview, false, 'Semantic grading returned a provisional result.');
     assert.equal(grade.marksAwarded, 0, 'An unrelated answer should receive zero marks.');
-    const completed = await quiz('/finish', liveToken, { ...liveKeys, elapsed: 15 });
-    const replay = await quiz('/open', liveToken, liveKeys);
-    assert.deepEqual(replay.answers[question.id], answers);
-    assert.deepEqual(replay.checked[question.id], grade);
-    assert.deepEqual(replay.quiz, completed.quiz);
-    const updated = await rest('rpc/learning_summary', liveToken, {});
-    assert.equal(updated.completed, 2);
-    assert.equal(updated.xp, 35 + completed.xp);
-    assert.ok(updated.achievements.includes('First Steps'));
-    t.diagnostic('Live Gemini generation, semantic grading and persisted review passed.');
+    grades.set(question.id, grade);
   }
+  assert.equal(grades.size, questionCount);
+  const completed = await quiz('/finish', restoredToken, { ...attempt, elapsed: 15 });
+  const replay = await quiz('/open', restoredToken, attempt);
+  for (const [id, grade] of grades) {
+    assert.deepEqual(replay.answers[id], answers);
+    assert.deepEqual(replay.checked[id], grade);
+  }
+  assert.deepEqual(replay.quiz, completed.quiz);
+  const updated = await rest('rpc/learning_summary', restoredToken, {});
+  assert.equal(updated.completed, 2);
+  assert.equal(updated.xp, 35 + completed.xp);
+  assert.ok(updated.achievements.includes('First Steps'));
+  t.diagnostic(`${live ? 'Live Gemini' : 'Fixture provider'}: five short answers graded, completed and restored.`);
 });

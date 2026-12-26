@@ -1,0 +1,11 @@
+{
+  "name": "greatminds-quiz-server",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": { "server": "node server/index.mts" },
+  "dependencies": {
+    "@google/genai": "3.3.0",
+    "serve-static": "1.16.3"
+  }
+}

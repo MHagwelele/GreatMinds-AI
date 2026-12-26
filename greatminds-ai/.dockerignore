@@ -1,0 +1,12 @@
+**
+!server/*.mts
+server/*.test.mts
+server/*-fixture.mts
+server/test-transport.mts
+server/live-check.mts
+!server/rollout-preview.json
+!server/runtime/package.json
+!server/runtime/package-lock.json
+!src/types/*.ts
+**/.env*
+**/node_modules

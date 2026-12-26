@@ -6,6 +6,20 @@ const {
 
 module.exports = ({ config }) => {
   protectPublicEnvironment(process.env);
+  const supabase = publicConfig(process.env);
+  if (process.env.EAS_BUILD_PROFILE === 'preview') {
+    if (!supabase.url?.startsWith('https://')) {
+      throw new Error('Configure the HTTPS Supabase URL and public key in the EAS preview environment.');
+    }
+    const api = URL.parse(process.env.EXPO_PUBLIC_QUIZ_API_URL || '');
+    if (!api || api.protocol !== 'https:' || !api.pathname.endsWith('/quiz') ||
+        api.username || api.password || api.search || api.hash) {
+      throw new Error('Set EXPO_PUBLIC_QUIZ_API_URL to the deployed HTTPS /quiz endpoint for preview.');
+    }
+    if (process.env.EAS_PROJECT_ID && process.env.EAS_PROJECT_ID !== config.extra?.eas?.projectId) {
+      throw new Error('The preview must use the linked GreatMinds EAS project.');
+    }
+  }
 
   const androidPackage =
     process.env.ANDROID_APPLICATION_ID?.trim() ||
@@ -51,7 +65,7 @@ module.exports = ({ config }) => {
 
     extra: {
       ...config.extra,
-      supabase: publicConfig(process.env),
+      supabase,
       ...(process.env.EAS_PROJECT_ID && {
         eas: {
           ...config.extra?.eas,

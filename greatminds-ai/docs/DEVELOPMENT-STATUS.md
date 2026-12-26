@@ -25,3 +25,7 @@ The source baseline is `1608413` on `codex/phase3a-foundation`. Phase 1 has deli
 | Android delivery | Partial | Development-client dependency, scheme and internal APK profile exist. Physical installation, private Metro transport and Google sign-in still need acceptance. |
 
 See [test results](TEST-RESULTS.md) for exact evidence and [the updated roadmap](UPDATED-DEVELOPMENT-ROADMAP.md) for exit criteria.
+
+## Backend deployment and first preview
+
+The backend-only Node 24 Docker image builds and serves health, hosted curriculum and protected routes locally. Hosted Supabase passed the corrected five-question semantic grading and persistence workflow with a fixture provider. The project owner’s previous Railway build failed. Live HTTPS, a charge-free Gemini generation/grading run, and the physical preview journey have separate acceptance gates. Android and iOS share the linked EAS project and application identifier. The preview environment needs the verified Railway quiz URL. See [backend hosting](BACKEND-HOSTING.md), [Railway settings](RAILWAY-DEPLOYMENT-GUIDE.md), [EAS preview steps](EAS-PREVIEW-BUILD-GUIDE.md) and [test evidence](TEST-RESULTS.md).
