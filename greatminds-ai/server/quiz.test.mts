@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AddressInfo } from 'node:net';
+import { testTransport } from './test-transport.mts';
 import { parseGenerationInput, validateGeneratedQuiz, isCorrect, type QuizGenerationInput, type Question } from '../src/types/quiz.ts';
 import { ApiError, generateFromAI, providerRequest, DEFAULT_GEMINI_MODEL } from './provider.mts';
 import { createQuizServer } from './http.mts';
@@ -127,36 +127,38 @@ test('HTTP boundary returns player-compatible questions and validates requests b
     const input = JSON.parse(JSON.parse(String(options?.body)).contents[0].parts[0].text) as QuizGenerationInput;
     return new Response(JSON.stringify(envelope(fixture(input))));
   };
-  const server = createQuizServer({ apiKey: 'test-only', fetchImpl, webOrigin: 'https://web.example' });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const server = createQuizServer({ practiceOnly: true, apiKey: 'test-only', fetchImpl, webOrigin: 'https://web.example' });
+  const transportFixture = await testTransport(server);
+  const sendRequest = transportFixture.fetch;
+  const url = transportFixture.origin;
   try {
-    const health = await fetch(`${url}/health`); assert.equal(health.status, 200); assert.deepEqual(await health.json(), { status: 'ok', provider: 'gemini', model: DEFAULT_GEMINI_MODEL, configured: true });
-    const response = await fetch(`${url}/quiz`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subject: 'Mathematics', topic: 'Fractions', questionCount: 5 }) });
+    const health = await sendRequest(`${url}/health`); assert.equal(health.status, 200); assert.deepEqual(await health.json(), { status: 'ok', provider: 'gemini', model: DEFAULT_GEMINI_MODEL, configured: true });
+    const response = await sendRequest(`${url}/quiz`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subject: 'Mathematics', topic: 'Fractions', questionCount: 5 }) });
     assert.equal(response.status, 200);
     const quiz = validateGeneratedQuiz(await response.json(), parseGenerationInput({ subject: 'Mathematics', topic: 'Fractions', questionCount: 5 }));
     assert.equal(quiz.questions.length, 5); assert.equal(paidCalls, 1);
     assert.ok(quiz.questions.every(q => q.explanation && q.id && isCorrect(q, q.correctAnswers)));
     for (const body of [{}, { subject: 'Science', topic: 'Water', questionCount: 0 }, { subject: 'Science', topic: 'Water', questionCount: 51 }, { subject: 'Science', topic: 'Water', difficulty: 'extreme' }, { subject: 'Science', topic: 'Water', notes: 'x'.repeat(30001) }]) {
-      assert.equal((await fetch(`${url}/quiz`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status, 400);
+      assert.equal((await sendRequest(`${url}/quiz`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status, 400);
     }
     assert.equal(paidCalls, 1);
-    assert.equal((await fetch(`${url}/quiz`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{broken' })).status, 400);
-    assert.equal((await fetch(`${url}/quiz`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://other.example' }, body: '{}' })).status, 403);
-    assert.equal((await fetch(`${url}/quiz`)).status, 405);
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+    assert.equal((await sendRequest(`${url}/quiz`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{broken' })).status, 400);
+    assert.equal((await sendRequest(`${url}/quiz`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://other.example' }, body: '{}' })).status, 403);
+    assert.equal((await sendRequest(`${url}/quiz`)).status, 405);
+  } finally { await transportFixture.close(); }
 });
 
 test('HTTP readiness reports missing configuration and paid endpoint is rate limited', async () => {
-  const server = createQuizServer({ requestsPerMinute: 1 });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const server = createQuizServer({ practiceOnly: true, requestsPerMinute: 1 });
+  const transportFixture = await testTransport(server);
+  const sendRequest = transportFixture.fetch;
+  const url = transportFixture.origin;
   try {
-    assert.equal((await (await fetch(`${url}/health`)).json()).configured, false);
+    assert.equal((await (await sendRequest(`${url}/health`)).json()).configured, false);
     const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subject: 'Science', topic: 'Water' }) };
-    assert.equal((await fetch(`${url}/quiz`, options)).status, 503);
-    assert.equal((await fetch(`${url}/quiz`, options)).status, 429);
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+    assert.equal((await sendRequest(`${url}/quiz`, options)).status, 503);
+    assert.equal((await sendRequest(`${url}/quiz`, options)).status, 429);
+  } finally { await transportFixture.close(); }
 });
 
 
@@ -279,18 +281,19 @@ test('regenerates an ambiguous quiz once and respects the shared attempt limit',
 test('private browser navigation and generation share /quiz without accepting other browser origins', async () => {
   const input = defaultInput();
   const origin = 'https://example-3001.app.github.dev';
-  const server = createQuizServer({ previewOrigin: origin, apiKey: 'test-only', fetchImpl: provider(envelope(fixture(input))),
+  const server = createQuizServer({ practiceOnly: true, previewOrigin: origin, apiKey: 'test-only', fetchImpl: provider(envelope(fixture(input))),
     web: (_, response) => { response.setHeader('Content-Type', 'text/html'); response.end('<main>Quiz</main>'); } });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/quiz';
+  const transportFixture = await testTransport(server);
+  const sendRequest = transportFixture.fetch;
+  const url = transportFixture.origin + '/quiz';
   try {
-    assert.equal(await (await fetch(url, { headers: { Accept: 'text/html' } })).text(), '<main>Quiz</main>');
-    const post = (origin: string) => fetch(url, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+    assert.equal(await (await sendRequest(url, { headers: { Accept: 'text/html' } })).text(), '<main>Quiz</main>');
+    const post = (origin: string) => sendRequest(url, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
     assert.equal((await post('https://other.example')).status, 403);
     const generated = await post(origin);
     assert.equal(generated.status, 200);
     assert.equal(validateGeneratedQuiz(await generated.json(), input).questions.length, input.questionCount);
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+  } finally { await transportFixture.close(); }
 });
 
 test('temporary 503s retry the primary, then use the verified fallback with identical CBC settings', async () => {
@@ -318,14 +321,15 @@ test('temporary 503s retry the primary, then use the verified fallback with iden
 
 test('all models overloaded returns a typed HTTP 503 after exactly three calls', async () => {
   const models: string[] = [];
-  const server = createQuizServer({ apiKey: 'test-only', fetchImpl: async url => {
+  const server = createQuizServer({ practiceOnly: true, apiKey: 'test-only', fetchImpl: async url => {
     models.push(String(url).split('/models/')[1].split(':')[0]);
     return provider({ detail: 'PRIVATE' }, 503)(url);
   } });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const transportFixture = await testTransport(server);
+  const sendRequest = transportFixture.fetch;
   try {
-    const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/quiz';
-    const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(defaultInput()) });
+    const url = transportFixture.origin + '/quiz';
+    const response = await sendRequest(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(defaultInput()) });
     const result = await response.json();
     assert.equal(response.status, 503);
     assert.equal(result.code, 'provider_overloaded');
@@ -333,7 +337,7 @@ test('all models overloaded returns a typed HTTP 503 after exactly three calls',
     assert.ok(!JSON.stringify(result).includes('PRIVATE'));
     assert.equal(result.questions, undefined);
     assert.deepEqual(models, [DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_MODEL, 'gemini-3.5-flash']);
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+  } finally { await transportFixture.close(); }
 });
 
 test('transport, credentials, invalid requests and quotas stop after a single call', async () => {

@@ -1,0 +1,70 @@
+[
+  {
+    "level_code": "form-1",
+    "label": "Form 1",
+    "system_code": "zm-cbc",
+    "years": [
+      2026,
+      2027,
+      2028,
+      2029
+    ]
+  },
+  {
+    "level_code": "form-2",
+    "label": "Form 2",
+    "system_code": "zm-cbc",
+    "years": [
+      2026,
+      2027,
+      2028,
+      2029
+    ]
+  },
+  {
+    "level_code": "form-3",
+    "label": "Form 3",
+    "system_code": "zm-cbc",
+    "years": [
+      2027,
+      2028,
+      2029
+    ]
+  },
+  {
+    "level_code": "form-4",
+    "label": "Form 4",
+    "system_code": "zm-cbc",
+    "years": [
+      2028,
+      2029
+    ]
+  },
+  {
+    "level_code": "grade-10",
+    "label": "Grade 10",
+    "system_code": "zm-legacy",
+    "years": [
+      2026
+    ]
+  },
+  {
+    "level_code": "grade-11",
+    "label": "Grade 11",
+    "system_code": "zm-legacy",
+    "years": [
+      2026,
+      2027
+    ]
+  },
+  {
+    "level_code": "grade-12",
+    "label": "Grade 12",
+    "system_code": "zm-legacy",
+    "years": [
+      2026,
+      2027,
+      2028
+    ]
+  }
+]

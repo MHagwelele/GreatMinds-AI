@@ -4,13 +4,15 @@ import { router } from 'expo-router';
 import { Button, Card, Label, ScreenContainer, SubjectTile } from '@/components/ui-kit';
 import { DashboardIcon } from '@/components/dashboard-icon';
 import { DashboardOverlays, type DashboardPanel } from '@/components/dashboard-overlays';
-import { dailyTip, subjectsForProfile, subjects, subjectIcons } from '@/data/learning';
+import { useLearningSummary } from '@/hooks/use-learning-summary';
+import { dailyTip, subjects, subjectIcons } from '@/data/learning';
 import { palette, useApp } from '@/state/app-state';
 export default function Home() {
   const {
     preferences,
     colors, dark
   } = useApp();
+  const { data, error, retry } = useLearningSummary();
   const [saved, setSaved] = useState(false);
   const [shareError, setShareError] = useState(false);
   const today = new Date();
@@ -23,12 +25,12 @@ export default function Home() {
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel="Open learning menu" onPress={() => setPanel('menu')} style={styles.iconButton}><DashboardIcon name="menu" color={colors.text} /></Pressable>
       <View style={styles.actions}>
-        <View accessibilityLabel="XP unavailable, demo mode" style={[styles.xp, { backgroundColor: colors.selected }]}><DashboardIcon name="xp" color={accent} size={16} /><View><Label bold size={12}>XP —</Label><Label muted size={10}>Demo</Label></View></View>
+        <View accessibilityLabel={data ? data.xp + ' XP, level ' + data.level : 'Loading XP'} style={[styles.xp, { backgroundColor: colors.selected }]}><DashboardIcon name="xp" color={accent} size={16} /><View><Label bold size={12}>{data?.xp ?? '—'} XP</Label><Label muted size={10}>Level {data?.level ?? '—'}</Label></View></View>
         <Pressable accessibilityRole="button" accessibilityLabel="Open music settings preview" onPress={() => setPanel('music')} style={styles.iconButton}><DashboardIcon name="music" color={colors.text} /></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Get Pro subscription preview" onPress={() => setPanel('pro')} style={styles.iconButton}><DashboardIcon name="crown" color={accent} /></Pressable>
       </View>
     </View>
-    <View style={{ gap: 6, marginTop: 4, marginBottom: 4 }}><Label bold size={28}>Hey, curious mind 👋</Label><Label muted>What will you discover today?</Label></View>
+    <View style={{ gap: 6, marginTop: 4, marginBottom: 4 }}><Label bold size={28}>Hello, {preferences.displayName}</Label><Label muted>{preferences.grade} · {preferences.level}</Label></View>
     <View style={[styles.tip, { backgroundColor: dark ? '#172637' : '#EDF4FF', borderColor: dark ? '#2B4663' : '#D5E4FA' }]}>
       <View style={styles.row}><View style={[styles.tipIcon, { backgroundColor: dark ? '#243F5C' : '#DCEAFF' }]}><DashboardIcon name="tip" color={accent} size={20} /></View><View style={{ flex: 1, gap: 2 }}><Label bold size={15}>A little learning tip</Label><Label muted size={12}>Small habits, steady progress</Label></View></View>
       <Label size={15}>{tip}</Label>
@@ -39,7 +41,7 @@ export default function Home() {
       {shareError && <Label muted size={12}>Sharing is unavailable here. Please try again later.</Label>}
     </View>
     <View style={{ gap: 14, marginVertical: 4 }}>
-      <View style={styles.calendarHeading}><Label bold size={16}>{today.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</Label><View style={styles.row}><DashboardIcon name="streak" size={16} color={colors.muted} /><Label muted size={11}>Streak — · Demo</Label></View></View>
+      <View style={styles.calendarHeading}><Label bold size={16}>{today.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</Label><View style={styles.row}><DashboardIcon name="streak" size={16} color={colors.muted} /><Label muted size={11}>{data?.streak ?? '—'} day streak</Label></View></View>
       <View style={{ flexDirection: 'row', gap: 4 }}>{Array.from({ length: 7 }, (_, i) => {
         const day = new Date(monday);
         day.setDate(monday.getDate() + i);
@@ -48,16 +50,23 @@ export default function Home() {
       })}</View>
     </View>
     <DashboardOverlays panel={panel} onClose={() => setPanel(null)} />
-    <Label bold size={20}>Pick up where you left off</Label><Card><Label bold>📖  Your next chapter awaits</Label><Label muted size={14}>No lessons started yet. Explore your study space to see what’s coming.</Label><Button secondary title="Explore Study" onPress={() => router.navigate('/(tabs)/study')} /></Card><Label bold size={20}>Study a subject</Label><View style={{
+    <Label bold size={20}>Recent learning</Label><Card>
+      {error ? <><Label>Could not load learning activity.</Label><Button secondary title="Retry" onPress={retry} /></> :
+       !data ? <Label>Loading activity…</Label> : data.recent.length ? data.recent.map(r => <Button secondary key={r.id} title={r.subject+' · '+r.topic} onPress={() => router.push({pathname:'/quiz',params:{attemptId:r.id}})} />) :
+       <Label muted>Your first completed quiz will appear here.</Label>}
+      <Button secondary title="Quiz history" onPress={() => router.push('/history')} />
+    </Card><Label bold size={20}>Study a subject</Label><View style={{
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: 10
-    }}>{subjectsForProfile(preferences).map(title => <SubjectTile key={title} title={title} icon={subjectIcons[subjects.indexOf(title)] || '📖'} onPress={() => router.push({
+    }}>{preferences.subjects.map(title => <SubjectTile key={title} title={title} icon={subjectIcons[subjects.indexOf(title)] || '📖'} onPress={() => router.push({
         pathname: '/quiz',
         params: {
           subject: title
         }
-      })} />)}</View><Card><Label bold>One small step, every day.</Label><Label muted size={13}>You’re exploring demo mode. Your activity and choices reset when the app reloads.</Label></Card></ScreenContainer>;
+      })} />)}</View>{data && <Card><Label bold>Learning progress</Label><Label>{data.completed} completed quizzes · {data.remaining} XP to level {data.level+1}</Label>
+      {!!data.achievements.length && <Label>Latest achievement · {data.achievements[data.achievements.length-1]}</Label>}
+      <Button secondary title="View progress" onPress={() => router.navigate('/(tabs)/progress')} /></Card>}</ScreenContainer>;
 }
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: -8 },

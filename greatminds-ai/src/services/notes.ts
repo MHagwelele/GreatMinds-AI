@@ -20,12 +20,17 @@ export async function extractNotes(file: NoteFile, signal: AbortSignal): Promise
   if (!supportedType && !(file.mimeType === 'application/octet-stream' && knownExtension)) {
     throw new Error('Choose an image, PDF, TXT or DOCX file, or continue without notes.');
   }
+  const measured = file.file?.size ?? file.size;
+  if (!Number.isSafeInteger(measured) || Number(measured) <= 0) throw new Error('Could not verify this file size. Choose another file or continue without notes.');
   if (Math.max(file.size ?? 0, file.file?.size ?? 0) > MAX_NOTE_FILE_SIZE) throw new Error('Choose a file smaller than 10 MB, or continue without notes.');
   const endpoint = process.env.EXPO_PUBLIC_NOTES_API_URL;
   if (!endpoint || !/^https:\/\//i.test(endpoint)) throw new Error('Notes processing is not connected. You can still generate a quiz without notes.');
   const body = new FormData();
   // Web provides a File; React Native FormData accepts a local URI descriptor.
-  body.append('file', file.file || ({ uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob));
+  const extension = file.name.match(/\.([a-z0-9]{1,5})$/i)?.[1] || 'bin';
+  const uploadName = 'learning-notes.' + extension.toLowerCase();
+  if (file.file) body.append('file', file.file, uploadName);
+  else body.append('file', { uri: file.uri, name: uploadName, type: file.mimeType } as unknown as Blob);
   const response = await fetch(endpoint, { method: 'POST', body, signal });
   if (!response.ok) throw new Error('Could not process these notes. Try again or continue without notes.');
   const raw = await response.text();

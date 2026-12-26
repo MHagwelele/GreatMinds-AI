@@ -115,26 +115,21 @@ export function ChoiceCard({
       fontSize: 23
     }}>{selected ? '●' : '○'}</Text></Pressable>;
 }
-export function TextField(props: TextInputProps & {
+export function TextField({ label, trailing, style, onFocus, onBlur, ...props }: TextInputProps & {
   label: string;
+  trailing?: React.ReactNode;
 }) {
-  const {
-    colors
-  } = useApp();
+  const { colors } = useApp();
   const [focused, setFocused] = useState(false);
-  return <View style={{
-    gap: 8
-  }}><Label bold size={13}>{props.label}</Label><TextInput {...props} accessibilityLabel={props.label} onFocus={event => {
-      setFocused(true);
-      props.onFocus?.(event);
-    }} onBlur={event => {
-      setFocused(false);
-      props.onBlur?.(event);
-    }} placeholderTextColor={colors.muted} style={[s.input, {
-      color: colors.text,
-      borderColor: focused ? palette.blue : colors.border,
-      backgroundColor: colors.card
-    }, props.style]} /></View>;
+  return <View style={{ gap: 6 }}>
+    <Label bold size={13}>{label}</Label>
+    <View style={[s.field, { borderColor: focused ? palette.blue : colors.border, backgroundColor: colors.card }]}>
+      <TextInput {...props} accessibilityLabel={label} onFocus={event => { setFocused(true); onFocus?.(event); }}
+        onBlur={event => { setFocused(false); onBlur?.(event); }} placeholderTextColor={colors.muted}
+        style={[s.input, { color: colors.text }, style]} />
+      {trailing}
+    </View>
+  </View>;
 }
 export function ProgressIndicator({
   step,
@@ -180,19 +175,15 @@ export function Header({
       justifyContent: 'center'
     }}><Label size={28}>‹</Label></Pressable>}<Label size={28} bold>{title}</Label>{subtitle && <Label muted>{subtitle}</Label>}</View>;
 }
-export function Logo({
-  large = false
-}: {
-  large?: boolean;
-}) {
-  return <View style={{
-    alignItems: 'center',
-    gap: 12
-  }}><Image source={require('../../assets/images/greatminds-logo.png')} style={{
-      width: large ? 144 : 56,
-      height: large ? 144 : 56,
-      borderRadius: large ? 32 : 14
-    }} /><Label bold size={large ? 28 : 18}>GreatMinds AI</Label></View>;
+export function BrandMark({ size }: { size: number }) {
+  return <Image source={require('../../assets/images/greatminds-logo.png')} accessibilityLabel="GreatMinds AI logo"
+    resizeMode="contain" style={{ width: size, height: size }} />;
+}
+export function Logo({ large = false }: { large?: boolean }) {
+  return <View style={{ alignItems: 'center', gap: 6 }}>
+    <BrandMark size={large ? 96 : 52} />
+    <Label bold size={large ? 24 : 18}>GreatMinds AI</Label>
+  </View>;
 }
 export function SubjectTile({
   title,
@@ -257,11 +248,17 @@ export const s = StyleSheet.create({
     alignItems: 'center',
     gap: 12
   },
-  input: {
-    minHeight: 52,
+  field: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 16,
+    borderRadius: 14
+  },
+  input: {
+    minHeight: 50,
+    minWidth: 0,
+    flex: 1,
+    paddingHorizontal: 14,
     fontSize: 16
   }
 });

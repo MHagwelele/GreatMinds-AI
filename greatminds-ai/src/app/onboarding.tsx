@@ -1,48 +1,76 @@
-import { View, Pressable } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
-import { Button, Card, ChoiceCard, Header, Label, ProgressIndicator, ScreenContainer } from '@/components/ui-kit';
+import { useEffect, useState } from 'react';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { Button, Card, ChoiceCard, Header, Label, ProgressIndicator, ScreenContainer, TextField } from '@/components/ui-kit';
 import { useApp } from '@/state/app-state';
 import { QuizDropdown } from '@/components/quiz-dropdown';
-import { subjectsForProfile, pathwaySubjects, subjects, subjectIcons as icons, gradesForLevel } from '@/data/learning';
+import { learnerData } from '@/services/account';
+import { offerings, type Offering } from '@/services/catalogue';
+import { parseAcademicLevels, type AcademicLevel } from '@/types/curriculum';
+
+const titles = ['Your learning profile', 'Which year are you in?', 'What brings you here?', 'Which subjects do you study?', 'How do you like to learn?', 'Your learning space is ready'];
 export default function Onboarding() {
-  const {
-    step: raw
-  } = useLocalSearchParams<{
-    step: string;
-  }>();
-  const step = Math.max(0, Math.min(5, Number.parseInt(raw || '0', 10) || 0));
-  const {
-    preferences: p,
-    setPreferences
-  } = useApp();
-  const grades = gradesForLevel(p.level);
-  const titles = ['What is your education level?', 'Which year are you in?', 'What brings you here?', 'Which subjects do you study?', 'How do you like to learn?', 'Your learning space is ready'];
-  const subtitles = ['Let’s find the right starting point.', 'Choose your current grade or year.', 'Choose one or more goals. You can change them later.', 'Pick at least one favorite or main subject.', 'Optional: choose the tools you are interested in.', 'Here’s what you chose. Your study tools will grow with you.'];
-  const options = step === 0 ? ['Primary School', 'Ordinary Secondary', 'Advanced Secondary', 'University / College'] : step === 1 ? grades : step === 2 ? ['Prepare for exams', 'Improve my grades', 'Understand difficult topics', 'Build better study habits'] : step === 3 ? subjectsForProfile(p) : ['Quizzes', 'Flashcards', 'AI Tutor', 'Study Plan', 'Notes Capture'];
-  const key = step === 2 ? 'goals' : step === 3 ? 'subjects' : 'tools';
-  const valid = step === 0 ? !!p.level : step === 1 ? !!p.grade : step === 2 ? !!p.goals.length : step === 3 ? !!p.subjects.length : true;
-  function select(value: string) {
-    if (step === 0) setPreferences({
-      ...p,
-      level: value,
-      grade: p.level === value ? p.grade : '',
-      subjects: p.level === value ? p.subjects : [],
-      pathway: value === 'Ordinary Secondary' ? p.pathway || 'Natural Sciences' : undefined
-    });else if (step === 1) setPreferences({
-      ...p,
-      grade: value, subjects: p.subjects.filter(name => subjectsForProfile({ ...p, grade: value }).includes(name))
-    });else setPreferences({
-      ...p,
-      [key]: p[key].includes(value) ? p[key].filter(v => v !== value) : [...p[key], value]
-    });
+  const { preferences, complete, saveProfile, signOut } = useApp();
+  const params = useLocalSearchParams<{ step?: string }>();
+  const [p, setP] = useState(preferences);
+  const [step, setStep] = useState(params.step === '0' ? 0 : p.step);
+  const [levels, setLevels] = useState<AcademicLevel[]>([]);
+  const [choices, setChoices] = useState<Offering[]>([]);
+  const [finished,setFinished] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    Promise.all([learnerData('rpc/current_academic_levels', {}).then(parseAcademicLevels),
+      p.academicLevelCode ? offerings(p.academicLevelCode) : Promise.resolve([])]).then(([rows, subjects]) => {
+      if (active) { setError(''); setLevels(rows); setChoices(subjects); }
+    }).catch(() => { if (active) setError('Could not load the current catalogue.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [p.academicLevelCode, retry]);
+  async function advance() {
+    if (busy) return;
+    const next = { ...p, displayName: p.displayName.trim(), step: Math.min(5, step + 1) };
+    setBusy(true); setError('');
+    try {
+      if (!complete || step === 5) await saveProfile(next, step === 5);
+      if (step === 5) setFinished(true);
+      else { setP(next); setStep(next.step); }
+    } catch { setError('Could not save your choices. Check your connection and current level, then retry.'); }
+    finally { setBusy(false); }
   }
-  return <ScreenContainer footer={<><Button disabled={!valid} title={step === 5 ? 'Continue to account options' : 'Continue'} onPress={() => step === 5 ? router.push('/auth?mode=signup') : router.push(`/onboarding?step=${step + 1}`)} />{step === 4 && <Button secondary title="Skip for now" onPress={() => router.push('/onboarding?step=5')} />}</>}><View style={{
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 16
-    }}><Pressable accessibilityLabel="Previous step" accessibilityRole="button" onPress={() => router.canGoBack() ? router.back() : router.replace('/welcome')} style={{
-        minWidth: 44,
-        minHeight: 44,
-        justifyContent: 'center'
-      }}><Label size={28}>‹</Label></Pressable><ProgressIndicator step={step + 1} total={6} /></View><Label muted size={12} bold>YOUR LEARNING PROFILE · {step + 1} OF 6</Label><Header back={false} title={titles[step]} subtitle={subtitles[step]} />{step === 1 && p.level === 'Ordinary Secondary' && <QuizDropdown label="Pathway" options={Object.keys(pathwaySubjects)} value={p.pathway || 'Natural Sciences'} onChange={pathway => setPreferences({ ...p, pathway, subjects: p.subjects.filter(name => pathwaySubjects[pathway].includes(name)) })} />}{step < 5 ? options.map((value, i) => <ChoiceCard key={value} title={value} icon={step === 0 ? ['🏫', '🏛', '🏛', '🎓'][i] : step === 3 ? icons[subjects.indexOf(value)] : undefined} subtitle={step === 0 ? ['Grades 1–6', 'Forms 1–4', 'Forms 5–6', 'Tertiary education'][i] : undefined} selected={step === 0 ? p.level === value : step === 1 ? p.grade === value : p[key].includes(value)} onPress={() => select(value)} />) : <><Label size={64}>✓</Label><Card><Label bold>{p.level} · {p.grade}</Label><Label muted>{p.goals.join(' · ')}</Label><Label bold>Your subjects</Label><Label muted>{p.subjects.join(', ')}</Label><Label bold>Preferred tools</Label><Label muted>{p.tools.join(', ') || 'Explore at your own pace'}</Label></Card><Label muted>These preferences personalize this demo. Accounts and study tools are coming in later phases.</Label><Button secondary title="Review my choices" onPress={() => router.push('/onboarding?step=0')} /></>}</ScreenContainer>;
+  if (finished && complete) return <Redirect href="/(tabs)/home" />;
+  const paths = [...new Set(choices.flatMap(c => c.pathway_name ? [c.pathway_name] : []))];
+  const subjectChoices = choices.filter(c => p.pathway ? c.pathway_name === p.pathway : !c.pathway_name);
+  const valid = [!!p.displayName.trim(), levels.some(l => l.level_code === p.academicLevelCode), !!p.goals.length,
+    p.subjectIds.some(id => choices.some(c => c.offering_id === id)), true, true][step];
+  const key = step === 2 ? 'goals' : 'tools';
+  const options = step === 2 ? ['Prepare for exams','Improve my grades','Understand difficult topics','Build better study habits'] : ['Quizzes','Flashcards','AI Tutor','Study Plan','Notes Capture'];
+  return <ScreenContainer footer={<><Button disabled={busy || loading || !valid} title={busy ? 'Saving…' : step === 5 ? 'Save learning profile' : 'Continue'} onPress={advance} />
+    {step > 0 && <Button secondary disabled={busy} title="Previous step" onPress={() => setStep(step - 1)} />}</>}>
+    <ProgressIndicator step={step + 1} total={6} /><Label muted>YOUR LEARNING PROFILE · {step + 1} OF 6</Label>
+    <Header back={false} title={titles[step]} />
+    {loading && <Label muted>Loading curriculum…</Label>}
+    {!!error && <><Label>{error}</Label><Button secondary title="Reload catalogue" onPress={() => {setError('');setLoading(true);setRetry(retry + 1);}} /></>}
+    {step === 0 && <><TextField label="Display name" maxLength={60} value={p.displayName} onChangeText={displayName => setP({ ...p, displayName })} />
+      <Label muted>A nickname is enough. Your profile is private.</Label></>}
+    {step === 1 && levels.map(l => <ChoiceCard key={l.level_code} title={l.label} subtitle={l.stage === 'advanced' ? 'A-Level' : l.system_code === 'zm-cbc' ? 'CBC' : 'Previous curriculum'}
+      selected={p.academicLevelCode === l.level_code} onPress={() => { if (l.level_code !== p.academicLevelCode) {setLoading(true);setChoices([]);} setP({ ...p, academicLevelCode: l.level_code, grade: l.label,
+        level: l.stage === 'advanced' ? 'Advanced Secondary' : 'Ordinary Secondary',
+        ...(l.level_code === p.academicLevelCode ? {} : { subjects: [], subjectIds: [], pathway: undefined }) }); }} />)}
+    {step === 1 && paths.length > 0 && <QuizDropdown label="Practice pathway" value={p.pathway || 'General practice'}
+      options={['General practice', ...paths]} onChange={value => setP({ ...p, pathway:value === 'General practice' ? undefined : value, subjectIds:[],subjects:[] })} />}
+    {step === 1 && !loading && !levels.length && <Label>No levels are available for the current academic year.</Label>}
+    {(step === 2 || step === 4) && options.map(o => <ChoiceCard key={o} title={o} selected={p[key].includes(o)}
+      onPress={() => setP({ ...p, [key]: p[key].includes(o) ? p[key].filter(s => s !== o) : [...p[key],o] })} />)}
+    {step === 3 && <><Label muted>Practice subjects can have limited verified syllabus coverage.</Label>
+      {subjectChoices.map(c => <ChoiceCard key={c.offering_id} title={c.subject_name} subtitle={[c.pathway_name,c.edition].filter(Boolean).join(' · ')}
+        selected={p.subjectIds.includes(c.offering_id)} onPress={() => {
+          const ids = p.subjectIds.includes(c.offering_id) ? p.subjectIds.filter(id => id !== c.offering_id) : [...p.subjectIds,c.offering_id];
+          setP({ ...p, subjectIds: ids, subjects: [...new Set(choices.filter(c => ids.includes(c.offering_id)).map(c => c.subject_name))] });
+        }} />)}{!loading && !subjectChoices.length && <Label>No practice subjects have been configured for this level.</Label>}</>}
+    {step === 5 && <Card><Label bold>{p.displayName} · {p.grade}</Label><Label>{p.subjects.join(', ')}</Label><Label muted>{p.goals.join(' · ')}</Label></Card>}
+    <Button secondary title={complete ? 'Cancel editing' : 'Sign out'} onPress={() => complete ? router.replace('/(tabs)/profile') : void signOut()} />
+  </ScreenContainer>;
 }

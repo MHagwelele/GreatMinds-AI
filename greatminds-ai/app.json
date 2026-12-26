@@ -1,3 +1,4 @@
+
 {
   "expo": {
     "name": "GreatMinds AI",
@@ -9,6 +10,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {},
     "android": {
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#101210",
         "foregroundImage": "./assets/images/greatminds-logo.png"

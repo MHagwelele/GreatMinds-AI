@@ -29,7 +29,7 @@ if (!process.env.GEMINI_API_KEY?.trim()) {
   process.exitCode = 2;
 } else {
   const calibration = process.argv.includes('--calibrate');
-  const server = createQuizServer({ apiKey: process.env.GEMINI_API_KEY, model, fetchImpl: (url, options) => {
+  const server = createQuizServer({ practiceOnly: true, apiKey: process.env.GEMINI_API_KEY, model, fetchImpl: (url, options) => {
     // Only calibration question generation is fixed. The evaluation HTTP route uses live Gemini.
     if (calibration && JSON.parse(String(options?.body)).generationConfig.responseJsonSchema.properties.questions) {
       return Promise.resolve(providerEnvelope(gradingFixture));

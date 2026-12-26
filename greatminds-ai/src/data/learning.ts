@@ -1,11 +1,14 @@
+import type { AcademicLevel } from '../types/curriculum';
 export const subjects = ['Mathematics', 'English Language', 'Physics', 'Biology', 'Chemistry', 'Information and Communication Technology', 'Civic Education'];
 export const subjectIcons = ['▦', '📖', '⚛', '🌱', '⚗', '💻', '🏛'];
-export function gradesForLevel(level: string): string[] {
+export function gradesForLevel(level: string, catalogue: AcademicLevel[] = []): string[] {
   if (level === 'Primary School') return Array.from({
     length: 6
   }, (_, i) => `Grade ${i + 1}`);
-  if (level === 'Ordinary Secondary') return ['Form 1', 'Form 2', 'Form 3', 'Form 4'];
-  if (level === 'Advanced Secondary') return ['Form 5', 'Form 6'];
+  if (level === 'Ordinary Secondary' || level === 'Advanced Secondary') {
+    const stage = level === 'Ordinary Secondary' ? 'ordinary' : 'advanced';
+    return catalogue.filter(row => row.stage === stage).map(row => row.label);
+  }
   return ['Year 1', 'Year 2', 'Year 3', 'Year 4', 'Year 5+', 'Other / postgraduate'];
 }
 export const dailyTip = 'Practice recalling a concept before looking at your notes. Small, focused sessions help you build understanding.';

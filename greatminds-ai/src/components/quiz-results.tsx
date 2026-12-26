@@ -17,7 +17,8 @@ function ScoreRing({ percentage }: { percentage: number }) {
     <Label bold size={38}>{percentage}%</Label>
   </View>;
 }
-export function QuizResults({ quiz, answers, checked, timedOut, onRetry, onNew, onReview }: {
+export function QuizResults({ quiz, answers, checked, timedOut, elapsed, xp, savedMessage, onSync, retryDisabled, onRetry, onNew, onReview }: {
+  elapsed?: number | null; xp?: number; savedMessage?: string; onSync?: () => void; retryDisabled?: boolean;
   quiz: Quiz; answers: Attempt['answers']; checked: Attempt['checked']; timedOut: boolean; onRetry: () => void; onNew: () => void; onReview: () => void;
 }) {
   const { colors } = useApp();
@@ -25,14 +26,16 @@ export function QuizResults({ quiz, answers, checked, timedOut, onRetry, onNew, 
   return <ScreenContainer>
     <ResultsHeader title="Quiz Results" onBack={onNew} />
     {result.gradedMarks > 0 ? <ScoreRing percentage={result.percentage} /> : <Label bold size={28}>Score pending</Label>}
-    <View style={{ alignItems: 'center', gap: 8 }}><Label bold size={28}>{result.needsReview ? 'Provisional result' : result.percentage >= 80 ? 'Great work!' : 'Good effort!'}</Label><Label>{result.gradedMarks > 0 ? `You scored ${result.marksAwarded} out of ${result.gradedMarks}.` : 'Your score will be available after review.'}</Label>{timedOut && <Label muted>Time is up. Your answers have been saved.</Label>}</View>
+    <View style={{ alignItems: 'center', gap: 8 }}><Label bold size={28}>{result.needsReview ? 'Provisional result' : result.percentage >= 80 ? 'Great work!' : 'Good effort!'}</Label><Label>{result.gradedMarks > 0 ? `You scored ${result.marksAwarded} out of ${result.gradedMarks}.` : 'Your score will be available after review.'}</Label>{timedOut && <Label muted>Time is up.</Label>}</View>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      {[{ label: 'Correct', value: result.correct, symbol: '✓', color: '#26833E' }, { label: 'Wrong', value: result.wrong, symbol: '×', color: '#C4453D' }, { label: 'XP earned', value: result.xpEarned, symbol: '☆', color: palette.blue }].map(stat => <View key={stat.label} style={{ flex: 1, minWidth: 80, alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 16, backgroundColor: colors.card, paddingHorizontal: 8, paddingVertical: 14, gap: 4 }}><View accessible={false}><Label bold size={24}>{stat.symbol}</Label></View><Label size={12}>{stat.label}</Label><Label bold size={24}>{stat.value}</Label><View style={{ height: 3, width: 24, borderRadius: 2, backgroundColor: stat.color }} /></View>)}
+      {[{ label: 'Correct', value: result.correct, symbol: '✓', color: '#26833E' }, { label: 'Wrong', value: result.wrong, symbol: '×', color: '#C4453D' }, { label: 'XP earned', value: xp ?? (savedMessage ? '—' : result.xpEarned), symbol: '☆', color: palette.blue }].map(stat => <View key={stat.label} style={{ flex: 1, minWidth: 80, alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 16, backgroundColor: colors.card, paddingHorizontal: 8, paddingVertical: 14, gap: 4 }}><View accessible={false}><Label bold size={24}>{stat.symbol}</Label></View><Label size={12}>{stat.label}</Label><Label bold size={24}>{stat.value}</Label><View style={{ height: 3, width: 24, borderRadius: 2, backgroundColor: stat.color }} /></View>)}
     </View>
+    {elapsed != null && <Label muted>Time taken · {Math.floor(elapsed / 60)}m {elapsed % 60}s</Label>}
     {result.partial > 0 && <Label>Partially correct: {result.partial}</Label>}
     {result.needsReview > 0 && <Label muted>Awaiting review: {result.needsReview}. The provisional score excludes {result.pendingMarks} pending marks.</Label>}
-    <Label muted size={12}>XP rewards are not connected yet. This attempt and retries award no XP.</Label>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}><View style={{ flex: 1, minWidth: 130 }}><Button secondary title="Retry Quiz" onPress={onRetry} /></View><View style={{ flex: 1, minWidth: 130 }}><Button secondary title="New Quiz" onPress={onNew} /></View></View>
+    <Label muted size={12}>{savedMessage || 'Development practice · No XP awarded.'}</Label>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}><View style={{ flex: 1, minWidth: 130 }}><Button secondary title="Retry Quiz" disabled={retryDisabled} onPress={onRetry} /></View><View style={{ flex: 1, minWidth: 130 }}><Button secondary title="New Quiz" onPress={onNew} /></View></View>
+    {onSync && <Button secondary title="Retry synchronization" onPress={onSync} />}
     <Button title="Review Answers" onPress={onReview} />
   </ScreenContainer>;
 }
@@ -52,6 +55,7 @@ export function QuizReview({ quiz, answers, checked, onBack }: {
         {scenario && <><Label muted size={13}>{scenario.title}</Label><Label size={13}>{scenario.description}</Label></>}
         <Label>{grade.requiresReview ? 'Marks pending' : `${grade.marksAwarded} / ${grade.maximumMarks} marks`}</Label>
         <Label>{grade.feedback}</Label>
+        {question.choices.map((choice, position) => <Label key={choice.id}>{String.fromCharCode(65 + position)}. {choice.text}</Label>)}
         <Label>Your answer: <Text>{grade.response}</Text></Label>
         <Label>{grade.expectedLabel}: {grade.expectedAnswer}</Label>
         <Label bold size={13}>Explanation</Label><Label>{grade.explanation}</Label>

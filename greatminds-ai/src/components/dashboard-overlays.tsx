@@ -1,7 +1,7 @@
-import { Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, type Href } from 'expo-router';
-import { Button, Label } from './ui-kit';
+import { BrandMark, Button, Label } from './ui-kit';
 import { DashboardIcon, type DashboardIconName } from './dashboard-icon';
 import { palette, useApp } from '@/state/app-state';
 
@@ -9,6 +9,7 @@ export type DashboardPanel = 'menu' | 'music' | 'pro' | null;
 const destinations: { title: string; icon: DashboardIconName; href: Href }[] = [
   { title: 'Home', icon: 'home', href: '/(tabs)/home' }, { title: 'Study', icon: 'study', href: '/(tabs)/study' },
   { title: 'AI Tutor', icon: 'tutor', href: '/(tabs)/tutor' }, { title: 'Progress', icon: 'progress', href: '/(tabs)/progress' },
+  { title: 'Quiz history', icon: 'study', href: '/history' },
   { title: 'Profile & appearance', icon: 'settings', href: '/(tabs)/profile' },
 ];
 export function DashboardOverlays({ panel, onClose }: { panel: DashboardPanel; onClose: () => void }) {
@@ -19,13 +20,12 @@ export function DashboardOverlays({ panel, onClose }: { panel: DashboardPanel; o
       <Pressable accessibilityRole="button" accessibilityLabel="Dismiss panel" onPress={onClose} style={StyleSheet.absoluteFill} />
       <SafeAreaView accessibilityViewIsModal style={[{ backgroundColor: colors.card }, drawer ? styles.drawer : styles.preview]}>
         <ScrollView contentContainerStyle={{ padding: 24, gap: 20 }}>
-          <View style={styles.heading}>{drawer && <Image accessibilityLabel="GreatMinds AI logo" source={require('../../assets/images/greatminds-logo.png')} style={{ width: 44, height: 44, borderRadius: 12 }} />}<View style={{ flex: 1, paddingLeft: drawer ? 10 : 0 }}><Label bold size={20}>{drawer ? 'GreatMinds AI' : panel === 'pro' ? 'Get Pro · Preview' : 'Music settings · Preview'}</Label></View><Pressable accessibilityRole="button" accessibilityLabel="Close panel" onPress={onClose} style={styles.close}><DashboardIcon name="close" color={colors.text} /></Pressable></View>
+          <View style={styles.heading}>{drawer && <BrandMark size={44} />}<View style={{ flex: 1, paddingLeft: drawer ? 10 : 0 }}><Label bold size={20}>{drawer ? 'GreatMinds AI' : panel === 'pro' ? 'Get Pro · Preview' : 'Music settings · Preview'}</Label></View><Pressable accessibilityRole="button" accessibilityLabel="Close panel" onPress={onClose} style={styles.close}><DashboardIcon name="close" color={colors.text} /></Pressable></View>
           {drawer ? <>
             <Label muted size={13}>YOUR LEARNING SPACE</Label>
             {destinations.map(item => <Pressable key={item.title} accessibilityRole="button" onPress={() => { onClose(); router.navigate(item.href); }} style={styles.row}><DashboardIcon name={item.icon} color={colors.muted} /><Label bold>{item.title}</Label></Pressable>)}
             <View style={{ height: 1, backgroundColor: colors.border }} />
             {['Notifications', 'Syllabus', 'Study Plan', 'Capture Notes', 'Help & Support'].map(title => <Pressable key={title} accessibilityRole="button" onPress={() => { onClose(); router.push(title === 'Capture Notes' ? '/quiz' : { pathname: '/feature', params: { title } }); }} style={{ paddingVertical: 12 }}><Label>{title}</Label></Pressable>)}
-            <Label muted size={12}>Demo mode · Activity resets when the app reloads.</Label>
           </> : <>
             <DashboardIcon name={panel === 'pro' ? 'crown' : 'music'} color={palette.blue} size={30} />
             <Label bold size={22}>{panel === 'pro' ? 'More room to grow' : 'Find your study rhythm'}</Label>

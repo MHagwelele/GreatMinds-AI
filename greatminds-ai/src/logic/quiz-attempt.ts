@@ -2,6 +2,7 @@ import type { Evaluation } from '../types/evaluation';
 import { applyEvaluation, needsSemanticEvaluation, gradeQuestion, type QuestionGrade, type Quiz } from '../types/quiz';
 
 export type Attempt = {
+  serverGraded?: boolean;
   index: number;
   attempt: number;
   checking: { questionId: string; answers: string[] } | null;
@@ -15,6 +16,7 @@ export type Attempt = {
 };
 export type AttemptAction = (
   | { type: 'tick' | 'close-scenario' | 'open-scenario' | 'check' | 'previous' | 'next' | 'quit' | 'cancel-quit' | 'retry' | 'review' | 'results'; now: number }
+  | { type: 'server-grade'; grade: QuestionGrade; questionId: string; now: number }
   | { type: 'evaluated'; attempt: number; evaluation: Evaluation; questionId: string; now: number }
   | { type: 'answer'; answers: string[]; now: number }) & { questionId?: string };
 
@@ -35,7 +37,7 @@ export function answerFor(answers: Attempt['answers'], id: string) {
 export function checkedGrade(checked: Attempt['checked'], id: string) {
   return Object.hasOwn(checked, id) ? checked[id] : undefined;
 }
-/** No reward service exists yet. Retries, review and completion never mint XP locally. */
+/** Display totals use locked grades. Only the server awards XP. */
 export function attemptGrades(quiz: Quiz, answers: Attempt['answers'], checked: Attempt['checked'] = {}) {
   return quiz.questions.map(q => checkedGrade(checked, q.id) ?? gradeQuestion(q, answerFor(answers, q.id)));
 }
@@ -58,6 +60,10 @@ export function reduceAttempt(quiz: Quiz, previous: Attempt, action: AttemptActi
   if (action.type === 'retry') return { ...createAttempt(quiz, action.now), attempt: previous.attempt + 1 };
   const elapsedMs = previous.elapsedMs + (previous.runningSince === null ? 0 : Math.max(0, action.now - previous.runningSince));
   let state: Attempt = { ...previous, elapsedMs: Math.min(elapsedMs, quiz.durationSeconds * 1000), runningSince: null };
+  if (action.type === 'server-grade') {
+    if (state.checking?.questionId !== action.questionId) return previous;
+    state = { ...state, checking: null, checked: { ...state.checked, [action.questionId]: action.grade } };
+  }
   if (action.type === 'evaluated') {
     if (action.attempt !== state.attempt || state.checking?.questionId !== action.questionId) return previous;
     const grade = gradeQuestion(quiz.questions[state.index], state.checking.answers);
@@ -69,6 +75,10 @@ export function reduceAttempt(quiz: Quiz, previous: Attempt, action: AttemptActi
     for (const [index, question] of quiz.questions.entries()) {
       if (checkedGrade(state.checked, question.id)) continue;
       const answers = answerFor(state.answers, question.id);
+      if (state.serverGraded) {
+        const submitted = answers.some(value => value.trim()) ? answers : [];
+        return { ...state, index, overlay: null, quit: false, checking: { questionId: question.id, answers: submitted } };
+      }
       const grade = gradeQuestion(question, answers);
       if (question.rubric && needsSemanticEvaluation(question, grade)) {
         return { ...state, index, overlay: null, quit: false, checking: { questionId: question.id, answers } };
@@ -90,6 +100,7 @@ export function reduceAttempt(quiz: Quiz, previous: Attempt, action: AttemptActi
     case 'check': {
       const answers = answerFor(state.answers, question.id);
       if (!state.overlay && !state.quit && !submitted && !state.checking && answers.some(a => a.trim())) {
+        if (state.serverGraded) return { ...state, checking: { questionId: question.id, answers } };
         const grade = gradeQuestion(question, answers);
         if (question.rubric && needsSemanticEvaluation(question, grade)) {
           state = { ...state, checking: { questionId: question.id, answers } };

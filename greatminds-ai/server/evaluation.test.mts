@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AddressInfo } from 'node:net';
+import { testTransport } from './test-transport.mts';
 import { createQuizServer } from './http.mts';
 import { evaluationSessions } from './evaluation.mts';
 import { examples, gradingFixture, providerEnvelope, settings } from './evaluation-fixture.mts';
@@ -28,10 +28,11 @@ test('mocked Gemini HTTP grading uses trusted content, two scenarios, criterion-
     await new Promise(resolve => setTimeout(resolve, 10));
     return providerEnvelope({ evidence, confidence: 0.95, requiresReview: false, feedback: 'Feedback on the criterion.', explanation: question.explanation });
   };
-  const server = createQuizServer({ apiKey: 'mock', fetchImpl: transport });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/quiz';
-  const post = (suffix: string, data: unknown) => fetch(url + suffix, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  const server = createQuizServer({ practiceOnly: true, apiKey: 'mock', fetchImpl: transport });
+  const transportFixture = await testTransport(server);
+  const sendRequest = transportFixture.fetch;
+  const url = transportFixture.origin + '/quiz';
+  const post = (suffix: string, data: unknown) => sendRequest(url + suffix, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
   try {
     const created = await post('', settings);
     assert.equal(created.status, 200);
@@ -60,7 +61,7 @@ test('mocked Gemini HTTP grading uses trusted content, two scenarios, criterion-
     assert.equal(calls, before);
     const power = await post('/evaluate', { ...base, questionId: 'unit', attempt: 1, answers: ['joule per second'] });
     assert.equal((await power.json()).marksAwarded, 1); // second scenario, equivalent unit
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+  } finally { await transportFixture.close(); }
 });
 
 test('timeout, uncertain, invalid, safety-blocked and unavailable decisions stay pending and replay identically', async () => {

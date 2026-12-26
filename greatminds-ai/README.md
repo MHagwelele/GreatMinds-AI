@@ -1,54 +1,26 @@
-# GreatMinds AI — Phase 1
+# GreatMinds AI
 
-Android-first Expo SDK 58 / React Native / TypeScript / Expo Router app. The existing project was retained; run commands from this directory (`cd greatminds-ai` from the repository root).
+GreatMinds AI is an Android-first study app for learners following Zambia’s secondary school curricula. Learners can create an account, select subjects, generate a quiz, review original answers and explanations, and track progress across sessions.
 
-## Preview in GitHub Codespaces
+The app uses Expo SDK 58, Expo Router and TypeScript. Supabase provides authentication and private learner records. The Node backend resolves curriculum context, calls Gemini and records graded attempts. PostgreSQL awards XP on eligible first completions.
 
-Node 24 is available in the implementation environment. Install locked dependencies with `npm ci` if needed.
+## Run the app
 
-```sh
-npx expo start --web
-```
+Use Node 24. From the repository root, change to `greatminds-ai/` and run `npm ci`. Configure the app and backend using their respective `.env.example` files. Start the backend with `npm run server` and Expo with `npx expo start --go --localhost --port 8081`.
 
-Open the URL for port 8081 in Codespaces' **Ports** panel (forward port 8081 if it is not listed). Metro prints the actual port if 8081 is occupied. Use a narrow browser viewport to see the mobile layout. Keep the terminal running; edit files for live reload.
+For Supabase activation, email templates, private port forwarding and Android USB testing, follow the [Phase 3 setup guide](PHASE-3-SETUP.md). Run `npm run check:setup` before opening Expo Go.
 
-For a physical phone:
+## Verification
 
 ```sh
-npx expo start --tunnel
+npm run typecheck
+npm run lint
+npm run test:quiz
+npm run test:foundation
+npm run test:phase3
+npm run test:db
 ```
 
-Tunneling needs internet access and Expo's ngrok integration (`@expo/ngrok`, which the CLI may offer to install). Scan the QR code with a compatible Expo Go version. This project uses SDK 58: check your installed Expo Go supports SDK 58; otherwise use an SDK 58 development build. The phone cannot reach a Codespace through the CLI's localhost/LAN URL. A tunnel can fail on restricted networks; web preview does not require it. Android/iOS device behavior has not been tested here.
+The database suite creates a disposable PostgreSQL 17 cluster. With a disposable local Supabase stack running, `npm run test:phase3:local` exercises real Auth, PostgREST and quiz persistence using synthetic accounts and a fixed quiz provider.
 
-## Try the milestone
-
-1. Start → welcome → six consistent onboarding steps: level, relevant grade/year, goals, subjects, optional tools, summary.
-2. Use back to revise choices. Continue to sign-up; switch to login if desired.
-3. Authentication is visual only. Use sample values only. Buttons are disabled; **Explore demo** opens Home. No password is submitted or saved by the app.
-4. Home shows the current week, a tip with session-only save and native sharing, selected subjects, and a clearly labeled demo balance/streak.
-5. Five tabs open Home, Study, AI Tutor, Progress, Profile. Home's menu opens planned utilities. Future features have explicit placeholders.
-6. In Profile, choose light, dark, or device appearance; edit preferences or leave demo.
-
-## Architecture
-
-- `src/app`: Expo Router stack routes and five-tab shell; native stack handles Android back.
-- `src/data/learning.ts`: local subject options, grade/year choices, and daily tip.
-- `src/state/app-state.tsx`: in-memory learning preferences and theme preference; no backend or persistent storage.
-- `src/components/ui-kit.tsx`: shared screen, text, buttons, cards, choice cards, fields, progress, subject tile, header and logo.
-- `src/components/tab-bar.tsx`: stable five-tab navigation.
-- `assets/images/greatminds-logo.png`: supplied book/brain crop, also used by native splash and app configuration.
-
-No animation is required for the milestone; stack transitions are disabled to respect reduced-motion use. Forms use keyboard-aware scrolling; screens use safe areas and constrained responsive content widths. Grade labels use the brief's Grades 1–6 / 7–12 mapping, without the boards' contradictory SS labels.
-
-## Checks
-
-```sh
-npx tsc --noEmit
-npx expo lint
-```
-
-Verified during implementation: TypeScript passed; Expo lint and direct ESLint passed; Metro compiled the web bundle; 17 screen URLs returned HTTP 200 with server-rendered HTML; Android JavaScript/Hermes bundle export succeeded (`npx expo export --platform android --output-dir /tmp/greatminds-android-build`). This export is a compilation check, not an installable APK. No test suite existed. Browser interaction/screenshot and physical-device QA remain outstanding.
-
-## Scope and next task
-
-No account system, analytics, AI calls, payments, music, camera, PDFs, or invented lessons are connected. All preferences and saved tips reset on reload. The source logo is a raster reference and should be refined before store release. Form fields are ephemeral and never submitted. The next small task is an offline five-question ICT quiz with explanations, results, review, retry, and meaningful state/scoring tests.
+The [completion report](docs/PHASE-3-COMPLETION.md) contains configuration, architecture, test evidence and outstanding device and live-service checks. The [development tracker](docs/PHASE-3-PROGRESS.md) records recovery checkpoints. Earlier quiz and design decisions remain in the [Phase 2 report](PHASE2-FINAL-REPORT.md).

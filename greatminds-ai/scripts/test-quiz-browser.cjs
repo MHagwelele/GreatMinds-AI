@@ -1,6 +1,8 @@
-// Optional rendered UI check. See PHASE2-FINAL-REPORT.md for browser prerequisites.
+// Optional rendered UI check. Use synthetic service URLs and the setup in docs/PHASE-3-COMPLETION.md.
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { gradeQuestion, applyEvaluation } = require('../src/types/quiz.ts');
 async function run() {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, headless: true });
     try {
@@ -8,8 +10,92 @@ async function run() {
             const page = await browser.newPage({ viewport: { width, height }, colorScheme });
             page.setDefaultTimeout(12000);
             const btn = name => page.getByRole('button', { name, exact: true });
-            await page.goto(new URL('/quiz', process.env.EXPO_TEST_ORIGIN || 'http://127.0.0.1:8094').href, { timeout: 120000 });
-            await page.waitForFunction(() => document.querySelector('input') && Object.keys(document.querySelector('input')).some(k => k.startsWith('__reactFiber')));
+            const origin = process.env.EXPO_TEST_ORIGIN || 'http://127.0.0.1:8094';
+            const user = '00000000-0000-4000-8000-000000000001';
+            const offering = '00000000-0000-4000-8000-000000000002';
+            let profile = {learner_id:user,level_code:null,onboarding_complete:false,preferences:{displayName:'Learner'},learner_subjects:[]};
+            const emptySummary = { xp:0,level:1,remaining:100,step:100,completed:0,streak:0,longest:0,recent:[],achievements:[],subjects:[] };
+            let googleChallenge, exchanged = 0, signups = 0;
+            await page.route('**/auth/v1/**', async route => {
+                const url = new URL(route.request().url());
+                if (url.pathname.endsWith('/settings')) return route.fulfill({json:{external:{google:true}}});
+                if (url.pathname.endsWith('/authorize')) {
+                    googleChallenge = url.searchParams.get('code_challenge');
+                    const callback = new URL(url.searchParams.get('redirect_to'));
+                    assert.equal(callback.origin, origin);
+                    callback.searchParams.set('code','browser-fixture');
+                    return route.fulfill({status:302,headers:{location:callback.href}});
+                }
+                if (url.searchParams.get('grant_type') === 'pkce') {
+                    const body = route.request().postDataJSON();
+                    assert.equal(body.auth_code,'browser-fixture');
+                    assert.equal(createHash('sha256').update(body.code_verifier).digest('base64url'), googleChallenge);
+                    exchanged++;
+                }
+                if (url.pathname.endsWith('/signup')) signups++;
+                return route.fulfill({json:{user:{id:user},access_token:'fixture-access',refresh_token:'fixture-refresh',expires_in:3600}});
+            });
+            await page.route('**/rest/v1/**', route => {
+                const path = new URL(route.request().url()).pathname;
+                const rpc = path.split('/').pop();
+                let value;
+                if (rpc === 'learner_profiles') value=profile ? [profile] : [];
+                else if (rpc === 'current_academic_levels') value=[{level_code:'form-2',label:'Form 2',system_code:'zm-cbc',stage:'ordinary',quiz_ready:false}];
+                else if (rpc === 'current_subject_offerings') value=[{offering_id:offering,subject_name:'Mathematics',pathway_name:null,edition:'General practice'}];
+                else if (rpc === 'current_quiz_topics') value=[];
+                else if (rpc === 'learning_summary') value=emptySummary;
+                else if (rpc === 'save_learning_profile') {
+                    const p=route.request().postDataJSON();
+                    profile={learner_id:user,level_code:p.selected_level,onboarding_complete:p.completed,preferences:p.settings,learner_subjects:p.selected_subjects.map(offering_id=>({offering_id}))};
+                    value=null;
+                } else throw new Error('Unexpected request '+rpc);
+                return route.fulfill({json:value});
+            });
+            await page.goto(new URL('/history', origin).href,{timeout:120000});
+            await btn('Development preview').click();
+            await btn('Try sample question').click();
+            await page.getByRole('checkbox', { name: /provides water/ }).click();
+            await btn('Check answer').click();
+            await page.getByText('Correct',{exact:true}).waitFor();
+            await btn('Exit preview').click();
+            assert.equal(exchanged + signups, 0);
+            await btn('I already have an account').click();
+            await btn('Continue with Google').click();
+            await page.getByLabel('Display name').waitFor();
+            assert.equal(exchanged,1);
+            assert.equal(await page.getByLabel('Display name').inputValue(),'Learner');
+            await page.reload();
+            await page.getByLabel('Display name').waitFor();
+            await btn('Sign out').click();
+            await btn('Get started').click();
+            await page.getByText('Welcome to your learning space', {exact:true}).waitFor();
+            await btn('Create my account').click();
+            await btn('Continue with Google').waitFor();
+            await page.getByLabel('Name or nickname').fill('Learner');
+            await page.getByLabel('Email address',{exact:true}).fill('learner@example.test');
+            await page.getByLabel('Password',{exact:true}).fill('synthetic-password');
+            await page.getByLabel('Confirm password',{exact:true}).fill('synthetic-password');
+            const passwordField = page.getByLabel('Password', {exact:true});
+            assert.equal(await passwordField.getAttribute('type'), 'password');
+            await btn('Show password').click();
+            assert.equal(await passwordField.getAttribute('type'), 'text');
+            await btn('Hide password').click();
+            assert.equal(await passwordField.getAttribute('type'), 'password');
+            await page.getByLabel('Confirm password',{exact:true}).fill('mismatch');
+            await btn('Create account').click();
+            await page.getByText(/passwords do not match/i).waitFor();
+            assert.equal(signups,0);
+            await page.getByLabel('Confirm password',{exact:true}).fill('synthetic-password');
+            await btn('Create account').click();
+            await page.getByLabel('Display name').fill('Learner');
+            await btn('Continue').click();
+            for (const label of ['Form 2','Prepare for exams','Mathematics']) {
+                await page.getByRole('checkbox',{name:new RegExp(label)}).click();
+                await btn('Continue').click();
+            }
+            await btn('Continue').click();
+            await btn('Save learning profile').click();
+            await page.getByRole('button',{name:/Mathematics/}).click();
             if (width === 412)
                 await page.addStyleTag({ content: '[dir="auto"] { font-size: 125% !important; }' });
             await page.getByPlaceholder('What would you like to practise?').fill('Fractions');
@@ -20,14 +106,25 @@ async function run() {
             const release = new Promise(resolve => { finishCheck = resolve; });
             const answer = 'I divide the total into equal groups.';
             const feedback = 'You identified equal sharing. Include the number of groups.';
-            await page.route('**/quiz/evaluate', async route => {
-                gradingCalls++;
-                assert.deepEqual(route.request().postDataJSON(), { quizId: 'qa', attempt: 1, questionId: 'q4', answers: [answer] });
-                await release;
-                if (width === 412) return route.abort('failed');
-                await route.fulfill({ json: { isCorrect: false, isPartiallyCorrect: true, marksAwarded: 1, maximumMarks: 2,
-                    feedback, explanation: 'A half is one of two equal parts.', acceptedAnswer: 'Divide into two equal groups.', confidence: 0.96, requiresReview: false } });
+            let issued;
+            let original;
+            await page.route('**/quiz/answer', async route => {
+                const {questionId,answers}=route.request().postDataJSON();
+                const question=original.questions.find(q=>q.id===questionId);
+                let grade=gradeQuestion(question,answers);
+                if (questionId==='q4') {
+                    gradingCalls++;
+                    await release;
+                    grade=applyEvaluation(grade,{ ...grade,isCorrect:false,isPartiallyCorrect:width===320,
+                      marksAwarded:width===320 ? 1:0,maximumMarks:2,requiresReview:width===412,
+                      confidence:width===320 ? 0.96:0,feedback,acceptedAnswer:question.correctAnswers[0] });
+                }
+                issued.answers[questionId]=answers;
+                issued.checked[questionId]=grade;
+                await route.fulfill({json:grade});
             });
+            await page.route('**/quiz/finish',route=>route.fulfill({ json:{ ...issued,quiz:original,completed:new Date().toISOString(),xp:0 } }));
+            await page.route('**/quiz/retry',route=>route.fulfill({ json:{ ...issued,attemptId:'retry-fixture',number:2,checked:{},answers:{} } }));
             await page.route('**/quiz', async (route) => {
                 const input = route.request().postDataJSON();
                 calls++;
@@ -39,7 +136,10 @@ async function run() {
                 questions[4] = { ...questions[4], type: 'short-answer', prompt: 'Explain what half of a group means.',
                     rubric: { criteria: ['Identify equal sharing.', 'Specify two groups.'], allowPartial: true, caseSensitive: false },
                     choices: [], correctAnswers: ['Divide into two equal groups.'], explanation: 'A half is one of two equal parts.' };
-                await route.fulfill({ json: { id: 'qa', title: 'Practice quiz', durationSeconds: 300, questions, scenarios: ['one', 'two'].map(id => ({ id, title: 'Reading ' + id, description: 'Read the measurements carefully. '.repeat(45) })) } });
+                original={id:'qa',title:'Practice quiz',durationSeconds:300,questions,scenarios:['one','two'].map(id=>({id,title:'Reading '+id,description:'Read the measurements carefully. '.repeat(45)}))};
+                issued={attemptId:'attempt-fixture',number:1,started:new Date().toISOString(),elapsed:null,completed:null,xp:0,answers:{},checked:{},
+                  quiz:{ ...original,questions:questions.map(q=>({...q,explanation:'',correctAnswers:[],rubric:undefined})) }};
+                await route.fulfill({json:issued});
             });
             await page.getByRole('radio', { name: '5', exact: true }).click();
             await btn('Generate Quiz').click();
@@ -82,7 +182,7 @@ async function run() {
             await page.getByText('Your answer: ' + answer, { exact: true }).waitFor();
             await page.getByText(width === 412 ? 'Marks pending' : '1 / 2 marks', { exact: true }).waitFor();
             if (width === 320) await page.getByText(feedback, { exact: true }).waitFor();
-            assert.equal(gradingCalls, width === 412 ? 2 : 1);
+            assert.equal(gradingCalls, 1);
             await btn('Back to results').click();
             if (width === 412) {
                 await btn('New Quiz').click();

@@ -55,6 +55,6 @@ export function QuizNotes({ value, onChange, disabled }: { value: NoteAttachment
     {busy && <><Label muted size={13}>Opening or processing notes… You can still generate without waiting.</Label><Button secondary title="Cancel adding notes" onPress={() => { request.current?.abort(); setBusy(false); }} /></>}
     {value && <><Label bold size={13}>{value.name}</Label><TextField label="Review extracted notes" multiline style={{ minHeight: 120, maxHeight: 200, textAlignVertical: 'top', paddingVertical: 12 }} value={value.text} editable={!disabled && !busy} maxLength={MAX_NOTE_TEXT_LENGTH} onChangeText={text => onChange({ ...value, text })} /><Button secondary title="Remove notes" disabled={disabled} onPress={remove} /></>}
     {error ? <Label muted size={13}>{error}</Label> : null}
-    <Label muted size={12}>Images, PDF, TXT or DOCX · Up to 10 MB. Selected files are sent for text extraction.</Label>
+    <Label muted size={12}>Images, PDF, TXT or DOCX · Up to 10 MB. Selected files go to the notes processor. Review the text and remove personal details before generating a quiz.</Label>
   </Card>;
 }

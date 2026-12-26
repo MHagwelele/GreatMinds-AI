@@ -242,3 +242,25 @@ test('semantic submission freezes input and clock, survives scenario rereading a
   assert.equal(state.attempt, 2);
   assert.strictEqual(event(quiz, state, 'evaluated', 87000, evaluated), state);
 });
+
+test('account attempts keep objective answers pending until a stored server grade arrives, including expiry', () => {
+  const original = fixture();
+  const quiz = {...original,questions:original.questions.map(q=>({...q,correctAnswers:[],explanation:''}))};
+  let state = {...createAttempt(quiz,0),serverGraded:true};
+  state = event(quiz,state,'close-scenario',1);
+  state = answered(quiz,state,1000);
+  assert.equal(state.checking.questionId,'q1');
+  assert.equal(state.checked.q1,undefined);
+  state = event(quiz,state,'server-grade',2000,{questionId:'q1',grade:model.gradeQuestion(original.questions[0],['a'])});
+  assert.equal(state.checked.q1.status,'correct');
+  state = { ...state, answers: { ...state.answers, q2: ['   '] } };
+  state = event(quiz,state,'tick',65000);
+  for (const q of original.questions.slice(1)) {
+    assert.equal(state.checking.questionId,q.id);
+    assert.deepEqual(Array.from(state.checking.answers),[]);
+    state = event(quiz,state,'server-grade',65000,{questionId:q.id,grade:model.gradeQuestion(q,[])});
+  }
+  assert.equal(state.phase,'results');
+  assert.equal(state.checked.q2.status,'unanswered');
+  assert.equal(attemptResults(quiz,state.answers,state.checked).correct,1);
+});

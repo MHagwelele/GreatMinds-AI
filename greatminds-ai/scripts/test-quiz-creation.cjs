@@ -103,8 +103,10 @@ test('display normalization preserves real line breaks and legitimate apostrophe
 test('profile selects primary learning areas and distinct ordinary secondary pathways', () => {
   const { gradesForLevel, subjectsForProfile, practiceTargets, subjects } = load('src/data/learning.ts');
   assert.equal(gradesForLevel('Primary School').join(','), 'Grade 1,Grade 2,Grade 3,Grade 4,Grade 5,Grade 6');
-  assert.equal(gradesForLevel('Ordinary Secondary').join(','), 'Form 1,Form 2,Form 3,Form 4');
-  assert.equal(gradesForLevel('Advanced Secondary').join(','), 'Form 5,Form 6');
+  const catalogue = [{ stage: 'ordinary', label: 'Published year' }, { stage: 'advanced', label: 'Verified advanced year' }];
+  assert.deepEqual(Array.from(gradesForLevel('Ordinary Secondary', catalogue)), ['Published year']);
+  assert.deepEqual(Array.from(gradesForLevel('Advanced Secondary', catalogue)), ['Verified advanced year']);
+  assert.equal(gradesForLevel('Advanced Secondary').length, 0);
   assert.ok(subjectsForProfile({ level: 'Primary School', grade: 'Grade 2' }).includes('Mathematics and Science'));
   const options = pathway => subjectsForProfile({ level: 'Ordinary Secondary', grade: 'Form 1', pathway });
   assert.ok(options('Natural Sciences').includes('Biology'));

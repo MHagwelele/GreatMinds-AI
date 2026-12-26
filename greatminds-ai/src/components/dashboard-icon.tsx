@@ -6,6 +6,7 @@ const names = {
   menu: ['line.3.horizontal', 'menu'], music: ['music.note', 'music_note'], crown: ['crown', 'crown'],
   xp: ['bolt', 'bolt'], streak: ['flame', 'local_fire_department'], tip: ['lightbulb', 'lightbulb'],
   save: ['bookmark', 'bookmark'], share: ['square.and.arrow.up', 'ios_share'], close: ['xmark', 'close'],
+  eye: ['eye', 'visibility'], eyeOff: ['eye.slash', 'visibility_off'],
   settings: ['gearshape', 'settings'],
 } as const;
 export type DashboardIconName = keyof typeof names;

@@ -41,3 +41,11 @@ example
 # generated native folders
 /ios
 /android
+
+# Local development checkpoint repository
+.phase3-checkpoints/
+
+# Other private dotenv files
+.env
+.env.*
+!.env.example

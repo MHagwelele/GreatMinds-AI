@@ -15,7 +15,7 @@ export class PrivateQuizSignIn extends Error {
 }
 
 // Public URL only. Provider credentials and AI generation belong on the server.
-function quizEndpoint() {
+export function quizEndpoint() {
   const endpoint = process.env.EXPO_PUBLIC_QUIZ_API_URL;
   if (!endpoint) throw new Error('Quiz generation is not connected yet. Configure EXPO_PUBLIC_QUIZ_API_URL with your server endpoint.');
   // A private web export posts on its own origin, with the browser's Codespaces session cookie.
