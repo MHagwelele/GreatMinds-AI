@@ -2,14 +2,18 @@
 {
   "expo": {
     "name": "GreatMinds AI",
-    "slug": "greatminds-ai",
+    "slug": "matthias-hagwelele",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/greatminds-logo.png",
     "scheme": "greatmindsai",
     "userInterfaceStyle": "automatic",
-    "ios": {},
+    "owner": "matthias-hagweleles-work-space",
+    "ios": {
+      "bundleIdentifier": "com.greatmindsai.app"
+    },
     "android": {
+      "package": "com.greatmindsai.app",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#101210",
@@ -46,6 +50,11 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "3911d341-62da-4f72-b33d-2bbeba7c7521"
+      }
     }
   }
 }
