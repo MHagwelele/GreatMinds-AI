@@ -76,11 +76,11 @@ async function run() {
             await page.getByLabel('Password',{exact:true}).fill('synthetic-password');
             await page.getByLabel('Confirm password',{exact:true}).fill('synthetic-password');
             const passwordField = page.getByLabel('Password', {exact:true});
-            assert.equal(await passwordField.getAttribute('type'), 'password');
+            assert.equal(await passwordField.evaluate(input => input.type), 'password');
             await btn('Show password').click();
-            assert.equal(await passwordField.getAttribute('type'), 'text');
+            assert.equal(await passwordField.evaluate(input => input.type), 'text');
             await btn('Hide password').click();
-            assert.equal(await passwordField.getAttribute('type'), 'password');
+            assert.equal(await passwordField.evaluate(input => input.type), 'password');
             await page.getByLabel('Confirm password',{exact:true}).fill('mismatch');
             await btn('Create account').click();
             await page.getByText(/passwords do not match/i).waitFor();
@@ -95,6 +95,7 @@ async function run() {
             }
             await btn('Continue').click();
             await btn('Save learning profile').click();
+            await page.waitForURL('**/home', { timeout: 30000 });
             await page.getByRole('button',{name:/Mathematics/}).click();
             if (width === 412)
                 await page.addStyleTag({ content: '[dir="auto"] { font-size: 125% !important; }' });
@@ -168,8 +169,11 @@ async function run() {
                     await page.getByText(width === 412 ? 'Needs review' : 'Partially correct', { exact: true }).waitFor();
                     if (width === 320) await page.getByText(feedback, { exact: true }).waitFor();
                 }
-                if (i === 0)
-                    assert.equal(await page.getByRole('radio', { name: /Correct, missed/ }).count(), 1);
+                if (i === 0) {
+                    const missed = page.getByRole('radio', { name: /Correct, missed/ });
+                    await missed.waitFor();
+                    assert.equal(await missed.count(), 1);
+                }
                 if (i === 1) {
                     await btn('Previous question').click();
                     await btn('Next').click();
