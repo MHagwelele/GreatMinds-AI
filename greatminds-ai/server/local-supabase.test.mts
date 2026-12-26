@@ -1,37 +1,71 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { providerEnvelope } from './evaluation-fixture.mts';
 import { createQuizServer } from './http.mts';
 import { testTransport } from './test-transport.mts';
 
-// Reads keys only from the local CLI. Creates two synthetic accounts in the
-// disposable stack. No application environment files or paid provider are used.
-test('real local Auth and PostgREST restore an isolated learner and durable quiz result', async t => {
+const hosted = process.env.GM_SUPABASE_TARGET === 'linked-development';
+
+function testProject() {
+  if (hosted) {
+    const ref = readFileSync('supabase/.temp/project-ref', 'utf8').trim();
+    const url = new URL(process.env.SUPABASE_URL || '');
+    assert.ok(/^[a-z0-9]{20}$/.test(ref) && url.href === 'https://' + ref + '.supabase.co/',
+      'Test target must match the linked development project.');
+    return { origin:url, publishableKey:process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY,
+      serviceKey:process.env.SUPABASE_SERVICE_ROLE_KEY };
+  }
   const status = JSON.parse(execFileSync(process.env.SUPABASE_TEST_CLI || 'supabase',
     ['status', '--workdir', process.env.SUPABASE_TEST_WORKDIR || '.', '-o', 'json'],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+    { encoding:'utf8', stdio:['ignore','pipe','ignore'] }));
   const origin = new URL(status.API_URL);
-  assert.equal(origin.protocol, 'http:');
-  assert.ok(['127.0.0.1','localhost'].includes(origin.hostname), 'A loopback test stack is required');
-  const publishableKey = status.PUBLISHABLE_KEY || status.ANON_KEY;
-  const serviceKey = status.SECRET_KEY || status.SERVICE_ROLE_KEY;
-  assert.ok(publishableKey && serviceKey, 'Local Auth and REST keys are required');
+  assert.ok(origin.protocol === 'http:' && ['127.0.0.1','localhost'].includes(origin.hostname),
+    'A loopback local stack is required.');
+  return { origin, publishableKey:status.PUBLISHABLE_KEY || status.ANON_KEY,
+    serviceKey:status.SECRET_KEY || status.SERVICE_ROLE_KEY };
+}
+
+test('real ' + (hosted ? 'hosted' : 'local') + ' Auth and PostgREST restore an isolated learner and durable quiz result', async t => {
+  const { origin, publishableKey, serviceKey } = testProject();
+  assert.ok(publishableKey && serviceKey, 'Auth and REST keys are required');
+  const adminHeaders = { apikey:serviceKey, 'Content-Type':'application/json',
+    ...(serviceKey.startsWith('sb_secret_') ? {} : {Authorization:'Bearer '+serviceKey}) };
 
   async function api(path: string, token?: string, body?: object, method = body ? 'POST' : 'GET') {
-    const response = await fetch(new URL(path, origin), { method, redirect: 'error',
+    const response = await fetch(new URL(path, origin), { method, redirect: 'error', signal:AbortSignal.timeout(15000),
       headers: { apikey: publishableKey, 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
       body: body && JSON.stringify(body) });
     assert.ok(response.ok, path + ' returned ' + response.status);
     const raw = await response.text();
     return raw && JSON.parse(raw);
   }
-  function credentials() { return { email: 'gm-' + randomUUID() + '@example.test', password: randomUUID() }; }
+  function credentials() { return { email:'gm-qa-' + randomUUID() + '@example.com', password:randomUUID() }; }
+  async function signup(login: ReturnType<typeof credentials>, fullName?: string) {
+    const data = fullName ? {full_name:fullName} : {};
+    if (!hosted) return api('/auth/v1/signup', undefined, {...login, data});
+
+    // Generate an actual signup OTP without sending test mail or changing project settings.
+    const created = await fetch(new URL('/auth/v1/admin/generate_link', origin), {
+      method:'POST', headers:adminHeaders, redirect:'error', signal:AbortSignal.timeout(15000),
+      body:JSON.stringify({type:'signup', ...login, data}),
+    });
+    assert.ok(created.ok, 'Test signup link returned HTTP ' + created.status);
+    const user = await created.json();
+    assert.ok(user.email === login.email && /^[0-9a-f-]{36}$/i.test(user.id), 'Unexpected test identity');
+    const ownUrl = new URL('/auth/v1/admin/users/' + user.id, origin);
+    t.after(async () => {
+      const removed = await fetch(ownUrl, {method:'DELETE',headers:adminHeaders,redirect:'error',signal:AbortSignal.timeout(15000)});
+      assert.ok(removed.ok, 'Test account cleanup returned HTTP ' + removed.status);
+    });
+    return api('/auth/v1/verify', undefined, {type:'signup',email:login.email,token:user.email_otp});
+  }
   const login = credentials();
-  const learner = await api('/auth/v1/signup', undefined, {...login, data:{full_name:'Initial name'}});
-  const other = await api('/auth/v1/signup', undefined, credentials());
-  assert.ok(learner.access_token && other.access_token, 'Use local email auto-confirm for this test');
+  const learner = await signup(login, 'Initial name');
+  const other = await signup(credentials());
+  assert.ok(learner.access_token && other.access_token, 'Both test learners need authenticated sessions');
 
   const rest = (name: string, token: string, body?: object) => api('/rest/v1/' + name, token, body);
   const initialized = await rest('learner_profiles?select=learner_id,preferences,onboarding_complete', learner.access_token);
@@ -86,11 +120,10 @@ test('real local Auth and PostgREST restore an isolated learner and durable quiz
   assert.deepEqual(await rest('learning_history?select=id',other.access_token),[]);
   assert.deepEqual(await rest('learner_profiles?select=learner_id',other.access_token),[{learner_id:other.user.id}]);
 
-  // Obtain the synthetic learner's recovery OTP locally without sending mail.
+  // Obtain the test learner's recovery OTP without sending mail.
   const recovery = await fetch(new URL('/auth/v1/admin/generate_link', origin), {
     method: 'POST', redirect: 'error',
-    headers: { apikey: serviceKey, 'Content-Type': 'application/json',
-      ...(serviceKey.startsWith('sb_secret_') ? {} : { Authorization: 'Bearer '+serviceKey }) },
+    headers: adminHeaders, signal:AbortSignal.timeout(15000),
     body: JSON.stringify({ type:'recovery', email:login.email }),
   });
   assert.equal(recovery.status,200);
@@ -102,4 +135,36 @@ test('real local Auth and PostgREST restore an isolated learner and durable quiz
   const afterReset = await api('/auth/v1/token?grant_type=password',undefined,{email:login.email,password});
   assert.equal(afterReset.user.id,learner.user.id);
   assert.equal((await rest('rpc/learning_summary',afterReset.access_token,{})).xp,35);
+
+  if (hosted && process.env.GM_TEST_LIVE_GEMINI === 'confirmed-free-tier') {
+    assert.ok(process.env.GEMINI_API_KEY?.trim(), 'The live test requires the configured server Gemini key.');
+    await server.close();
+    server = await testTransport(createQuizServer({
+      foundation: config.foundation,
+      apiKey: process.env.GEMINI_API_KEY,
+      model: process.env.GEMINI_MODEL,
+      fallbackModel: process.env.GEMINI_FALLBACK_MODEL,
+    }));
+    const liveToken = afterReset.access_token;
+    const generated = await quiz('', liveToken, { ...filters, topic: 'Explaining equivalent fractions',
+      questionType: 'short-answer', questionCount: 1 });
+    assert.equal(generated.quiz.questions.length, 1);
+    const [question] = generated.quiz.questions;
+    assert.equal(question.type, 'short-answer');
+    const liveKeys = { attemptId: generated.attemptId };
+    const answers = ['I prefer to wear a green hat.'];
+    const grade = await quiz('/answer', liveToken, { ...liveKeys, questionId: question.id, answers });
+    assert.equal(grade.requiresReview, false, 'Semantic grading returned a provisional result.');
+    assert.equal(grade.marksAwarded, 0, 'An unrelated answer should receive zero marks.');
+    const completed = await quiz('/finish', liveToken, { ...liveKeys, elapsed: 15 });
+    const replay = await quiz('/open', liveToken, liveKeys);
+    assert.deepEqual(replay.answers[question.id], answers);
+    assert.deepEqual(replay.checked[question.id], grade);
+    assert.deepEqual(replay.quiz, completed.quiz);
+    const updated = await rest('rpc/learning_summary', liveToken, {});
+    assert.equal(updated.completed, 2);
+    assert.equal(updated.xp, 35 + completed.xp);
+    assert.ok(updated.achievements.includes('First Steps'));
+    t.diagnostic('Live Gemini generation, semantic grading and persisted review passed.');
+  }
 });

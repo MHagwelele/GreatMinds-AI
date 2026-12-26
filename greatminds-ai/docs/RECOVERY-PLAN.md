@@ -39,3 +39,8 @@ git -C ../GreatMinds-source-checkpoint rev-parse HEAD
 3. Run the local suites in [TEST-RESULTS.md](TEST-RESULTS.md). Verify twelve migrations on a disposable database. Compare any development project's migration history with the local filenames before applying missing migrations under that project's backup procedure.
 4. Start the backend, verify its health locally, then use the [Android guide](ANDROID-TESTING-GUIDE.md) to test actual network paths. Record only redacted results.
 5. If a regression appears, check out the specific commit in a fresh worktree and compare its tests. Keep changes on the development branch. The December checkpoint restores application source, not external database rows, email templates configured on a host, OAuth settings or signing credentials.
+
+
+## Current recovery checkpoint
+
+Commit `346982e` contains the earlier recovery documentation. On 26 December the linked development database passed a two-account Auth, onboarding, recovery, isolated history and reward check. Its twelve migrations already match the owner's remote ledger. To reproduce this milestone from the updated branch, restore the ignored development settings, confirm the CLI points to the intended development project, run `npm ci`, `npm run check:setup -- --auth` and `npm run test:phase3:hosted`. The test uses the server key only for the disposable identities and normal backend database operations. Use the Android guide for the remaining device checks and the test report for the live Gemini gate.

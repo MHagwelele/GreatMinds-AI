@@ -4,9 +4,9 @@
 
 ## What the investigation established
 
-Metro on loopback served an Android manifest with HTTP 200, SDK 58 and a launch asset. Android Hermes and web export succeeded. The project uses Expo's default Metro configuration. It has a development APK profile in `eas.json`, dynamic Android package configuration and no configured EAS Update URL/runtime channel. A Java “Failed to download remote update” message alone cannot identify the failing host. A device log and the actual manifest/bundle request are still needed.
+After SDK alignment, Metro on loopback served the Android manifest and its complete 9,064,436-byte JavaScript launch asset with HTTP 200. Android Hermes and web export succeeded. The project uses Expo's default Metro configuration. It has a development APK profile in `eas.json`, dynamic Android package configuration and no configured EAS Update URL/runtime channel. A Java “Failed to download remote update” message alone cannot identify the failing host. A device log and the actual manifest/bundle request are still needed.
 
-The backend returned JSON health on loopback. The configured Codespaces HTTPS health URL returned HTTP 302 to an unauthenticated request. The configured Supabase hostname failed DNS resolution from this environment. These affect different stages. A working Welcome screen establishes JavaScript loaded. An account or quiz error after Welcome calls for service diagnostics.
+The backend returned JSON health on loopback. The configured Codespaces HTTPS health URL returned HTTP 302 to an unauthenticated request. The subsequent hosted check reached Supabase over HTTPS and passed the two-learner integration test. These affect different stages. A working Welcome screen establishes JavaScript loaded. An account or quiz error after Welcome calls for service diagnostics.
 
 ## Local APK and USB workflow
 
@@ -49,14 +49,20 @@ Use a computer physically connected to the phone with a data cable, USB debuggin
 
 ## Diagnose Expo Go or a tunnel
 
-- Use an SDK 58-compatible Android Expo Go build. With the dev-client package installed, explicitly select Expo Go with `npx expo start --go --localhost --port 8081 --clear`. For USB, reverse 8081, then run `adb shell am start -a android.intent.action.VIEW -d exp://127.0.0.1:8081 -p host.exp.exponent`. [Expo Go versions](https://expo.dev/go)
+- Use an SDK 58-compatible Android Expo Go build. With the dev-client package installed, explicitly select Expo Go with `EXPO_PUBLIC_QUIZ_API_URL=http://127.0.0.1:3001/quiz npx expo start --go --localhost --port 8081 --clear` for USB. For USB, reverse 8081, then run `adb shell am start -a android.intent.action.VIEW -d exp://127.0.0.1:8081 -p host.exp.exponent`. [Expo Go versions](https://expo.dev/go)
 - On a shared LAN use `npx expo start --go --lan --port 8081` with a reachable host and a firewall rule for Metro. For a temporary tunnel use `npx expo start --go --tunnel --clear`. The installed CLI's ngrok resolver requests `@expo/ngrok@^4.1.0` when using that provider. Follow the CLI prompt for the selected tunnel provider. Both ends need internet access. Scan the newly printed QR. A Metro tunnel forwards the bundle service only. No public tunnel was opened during this audit. [Expo CLI](https://docs.expo.dev/more/expo-cli/)
 - On the Metro host, `curl -fsS http://127.0.0.1:8081/status` should return `packager-status:running`. Request the manifest with `curl -fsS -H 'expo-platform: android' -H 'Accept: application/expo+json' http://127.0.0.1:8081/`. Inspect the launch-asset host locally. On the phone, check the same route and backend health in the intended network configuration. An HTML login page or redirect at the API is evidence to use private forwarding.
 - During reproduction, use `adb logcat -v time -s ExpoUpdates ReactNativeJS AndroidRuntime` and record the exception cause, HTTP status, DNS/TLS error, SDK/app version, Metro request timestamp and network type. Redact query strings, tokens, email addresses and private hostnames. Compare USB with tunnel on the same commit. Record whether the request reached Metro and whether the manifest and bundle both returned 200.
 
 ## OAuth and acceptance
 
-Enable Google in development Supabase Auth. Configure Google's web OAuth client with the Supabase project's HTTPS Auth callback and put the client secret in the provider dashboard. Allow the exact app redirect `greatmindsai:///auth-callback` in Supabase. Test success, cancellation, cold-start callback and account switching. The app intentionally directs native Expo Go users to a development build for Google. [Supabase Google setup](https://supabase.com/docs/guides/auth/social-login/auth-google)
+The hosted Auth settings check reports Google disabled. The project owner can enable it using the following steps.
+
+1. In the intended development Supabase project, open **Authentication → Sign In / Providers → Google**. Copy the displayed callback URL. For the standard project domain it is `https://<project-ref>.supabase.co/auth/v1/callback`.
+2. In the matching Google Cloud project, open **Google Auth Platform**. Set up Branding and Audience for the intended testers. For an external app in Testing, add the authorized Google test accounts under Audience. Configure the basic email and profile scopes.
+3. Under **Clients**, create or select a **Web application** OAuth client. Under **Authorized redirect URIs**, paste the exact HTTPS callback from step 1. Save. The callback Google delivers is to Supabase.
+4. In Supabase’s Google provider panel, enter that web client ID and secret, enable Google and save. Keep the secret in the dashboard. Under **Authentication → URL Configuration**, add the exact mobile redirect `greatmindsai:///auth-callback` and, if testing web, the exact web origin followed by `/auth-callback`. Use a controlled web origin for the Site URL.
+5. Run `npm run check:setup -- --auth` and verify Google is enabled. Use the USB development client for native Google sign-in. Check cancellation, successful consent, app return after cold start, session restoration and account switching. Check that each account opens its own profile. The test suite separately exercises PKCE using fixtures. [Supabase Google setup](https://supabase.com/docs/guides/auth/social-login/auth-google)
 
 On a phone, verify email confirmation/recovery, paused onboarding, dark/light mode, keyboard and Back, five-question completion, history after restart, exactly one 35 XP award for an eligible 5/5, a second isolated account, network loss and reinstall. Use disposable learners. Do not capture secrets in screenshots.
 

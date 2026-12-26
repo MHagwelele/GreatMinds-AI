@@ -1,5 +1,8 @@
 # GreatMinds AI V1.0 · Phase 3 completion report
 
+**December 26 follow-up.** Hosted Auth, password recovery, isolated profile and quiz persistence, XP and achievements now pass against the linked development database. Its 12 migration versions match the repository. The November report below is historical. See the [current acceptance results](TEST-RESULTS.md) for SDK updates, live-provider status and the remaining Android checks.
+
+
 **November 30 Android acceptance update.** The physical signup test stopped at missing Supabase settings. The revised auth flow and UI have passed local regression checks. Hosted and device acceptance are pending. The [stabilization report](PHASE-3-STABILIZATION.md) supersedes the readiness assessment below for the current checkout.
 
 ## Executive summary

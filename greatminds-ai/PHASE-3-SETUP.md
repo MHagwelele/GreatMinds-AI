@@ -23,7 +23,7 @@ The Create Account message in the Android test came from the app before it conta
 
 ## 2. Apply the existing schema
 
-There are eleven ordered SQL files in `supabase/migrations/`. They create the curriculum, learner profiles, subject selections, quiz snapshots, graded answers, results, rewards and private history. The Android correction adds email template configuration and reuses these migrations. Use the Supabase **Data API** with the `public` schema exposed. Keep `gm_private` outside the exposed schemas.
+There are twelve ordered SQL files in `supabase/migrations/`. They create the curriculum, learner profiles, subject selections, quiz snapshots, graded answers, results, rewards and private history. The Android correction adds email template configuration and reuses these migrations. Use the Supabase **Data API** with the `public` schema exposed. Keep `gm_private` outside the exposed schemas.
 
 Run these commands in the app directory with Node 24. Install dependencies using `npm ci` on a fresh checkout. For a hosted development project, get the project reference from its dashboard and enter it at the prompt below. If the CLI requests a database password, use its private prompt.
 
@@ -66,7 +66,7 @@ The setup check prints setting names and corrective actions only. A successful c
 
 ```bash
 cd /workspaces/GreatMinds-AI/greatminds-ai
-npx expo start --go --clear --localhost --port 8081
+EXPO_PUBLIC_QUIZ_API_URL=http://127.0.0.1:3001/quiz npx expo start --go --clear --localhost --port 8081
 ```
 
 In the Codespace **Ports** panel, privately forward **8081** and **3001** to the same port numbers on the computer connected to the phone. For local Supabase also forward **54321**. Check the displayed local port in case VS Code assigned another number. Enable USB debugging on the Android phone and authorize the connected computer. Run these commands on **that computer**, with Android platform tools installed:
@@ -84,7 +84,7 @@ A device marked `unauthorized` needs the phone's USB authorization prompt. Using
 
 ## Architecture and data ownership
 
-Expo Router separates signed-out screens, authenticated onboarding and completed learner screens. The account service talks to Supabase Auth over HTTPS. It keeps the access token in memory and the rotating refresh token in native SecureStore, scoped to the project. On web, session storage is in memory and reloading requires sign-in. The app retrieves the profile after authentication and resumes the saved onboarding step. The first profile save upserts the unique learner ID from the authenticated session.
+Expo Router separates signed-out screens, authenticated onboarding and completed learner screens. The account service talks to Supabase Auth over HTTPS. It keeps the access token in memory and the rotating refresh token in native SecureStore, scoped to the project. On web, the refresh token is scoped to the browser tab in sessionStorage and survives a reload. The app retrieves the profile after authentication and resumes the saved onboarding step. Migration 012 creates the initial profile on signup. Saving onboarding updates the unique learner profile through its authenticated RPC.
 
 PostgREST serves learner-scoped reads under Row Level Security. The backend verifies the bearer token with project Auth, resolves the curriculum context and calls Gemini with its server credential. Trusted transactions store the original quiz, scenarios, answers, evaluations, explanations and marks. Completion and reward constraints protect against duplicate XP. The same private records restore across sign-ins. The current Zambian academic year selects available levels. In 2026 these are Forms 1–2 and Grades 10–12. In 2027 they are Forms 1–3 and Grades 11–12. Subjects and learning materials retain their own verification status.
 
@@ -117,3 +117,8 @@ Use two disposable development accounts and a nickname. Record the build/checkpo
 - [ ] On a disposable device or test install, reinstall and sign back in as account one. Confirm the completed profile, history, XP and achievements restore. Reinstalling Expo Go may remove other projects' device-local data.
 
 See the [stabilization report](docs/PHASE-3-STABILIZATION.md) for the test results and acceptance status, and the [progress tracker](docs/PHASE-3-PROGRESS.md) for the local checkpoint history.
+
+
+## Hosted acceptance and Google sign-in
+
+On the linked development project the owner confirmed that all twelve migration versions match. Use `npm run check:setup -- --auth` for read-only diagnostics. Use `npm run test:phase3:hosted` to verify isolated profiles, authenticated quiz persistence and rewards with two disposable accounts. The test checks the linked project reference before creating its own users and cleans them up afterward. It uses a generated verification code and fixture questions. For Google dashboard settings and Android callbacks, follow the [Android guide](docs/ANDROID-TESTING-GUIDE.md). Current test evidence is in the [stabilization results](docs/TEST-RESULTS.md).
